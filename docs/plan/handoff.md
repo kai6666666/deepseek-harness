@@ -719,3 +719,17 @@ app/src/main/java/com/dsh/android/EngineManager.kt  MOBILE_UI_VERSION
 4. 重打 assets/mobile-ui.zip（package.json 必须在打 zip 之前改完）
 5. sh tools/version.sh --check   # 三处不同源会 FAIL
 ```
+
+### 10.25 debug.59：两条告警的定位与修法
+| 日志 | 真因 | 修法 |
+|---|---|---|
+| `detail-file … demo-en.png` 资源加载失败 | 接口要凭据，`<img>` 带不上 ⇒ 401（body=unauthorized） | 插件 `mpDetailFileImageFix`：error 事件 + MutationObserver → `fetch(credentials:'include')` → blob 回填 |
+| `ReleaseFeed … HTTP 403` | GitHub 匿名额度 60/h 被打满（remaining=0），旧代码失败后每 500ms 重试 | ReleaseFeed 重写：ETag 304、指数退避 + `X-RateLimit-Reset`、落盘缓存、`releases.atom` 兜底 |
+**关键判据**：
+```text
+真机 curl 同 URL → 401 / unauthorized   ⇒ 不是路由 404，是凭据
+设备 curl api.github.com → 403 + Remaining=0 ⇒ 不是 DNS/代理，是限额
+修后日志："Release 已由 Atom 兜底：2491 字节" + cache 文件 2654 B
+```
+**注意**：热包 gate 是「热包版本 > APK 内置常量」，debug.58 内置 237，
+所以 201 的热包会被静默拒绝（本轮实证：push 201 后 stamp 仍 237）。调试时要么推 > 内置的版本号，要么先装新 APK。

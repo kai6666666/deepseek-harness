@@ -2562,3 +2562,37 @@ apk.yml 第 141~153 步：
 ```
 
 > `.stale/` 里那份 1.1.0-237 保留（回滚用，不参与加载）。
+
+### 4.39 两条真机告警的根因与修法（debug.59 / vc144）
+设备日志原文：
+```text
+21:32:10.905 [W] JavaBridge 页面脚本错误: 资源加载失败:
+  http://127.0.0.1:33405/api/plugin-manager/detail-file?bundle=dshmarket&document=README.md&path=assets%2Fdemo-en.png
+21:55:28.971 [W] [ReleaseFeed] #280 release-feed Release 拉取失败：HTTP 403
+```
+#### 4.39.1 插件市场 README 图片 401（不是 404）
+```text
+实测 curl 同 URL → 401，body 字面量 "unauthorized"（带 Referer/Origin 仍 401）
+根因：<img> 是浏览器原生请求，拿不到 detail-file 需要的凭据；
+      上游前端只把相对路径解析成 http，dsh-app:// 桥对图片没生效
+修法：mobile-ui 插件末尾追加 mpDetailFileImageFix ——
+      capture 阶段监 error + MutationObserver，对 detail-file 图片做一次
+      fetch(url,{credentials:'include'})，成功则 blob: 回填 src（失败只标记不重试）
+验收：设备 client.js 669,992 B，__mpDetailImgFix 出现 2 次
+```
+#### 4.39.2 Release 403：额度被自己烧光
+```text
+实测设备直连 api.github.com：403 rate limit exceeded
+X-RateLimit-Limit=60 / Remaining=0 / Used=60
+根因（旧 ReleaseFeed.kt）：只缓存成功结果，403 后每 500ms 轮询都重新起线程
+                           ⇒ 一个用户几分钟打光 60/h；且无落盘、无兜底
+修法（ReleaseFeed 重写）：
+  ① ETag + If-None-Match（304 不计额度）
+  ② 失败指数退避（60s→30min），并按 X-RateLimit-Reset 推迟
+  ③ 成功结果落盘 files/release-feed-cache.json，冷启动先渲染旧数据（stale=true）
+  ④ API 不可用改拉 releases.atom
+验收（真机日志）：
+  22:34:08 W Release API 拉取失败：HTTP 403 (remaining=0)
+  22:34:09 I Release 已由 Atom 兜底：2491 字节
+  files/release-feed-cache.json 2654 B，20s 后无重试（退避生效）
+```
