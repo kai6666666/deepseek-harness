@@ -8,6 +8,26 @@
 - 设备侧清理：删除演练备份 `dsh-backup-drill.zip` 与 13 个历史 APK（约 2.4 GB）。
 
 **不发新版**：本批只有文档与文件清理。
+## [0.2.2-rc.5] — 2026-11-28
+vc=145
+`0.2.2-rc.5` 正式版：收口 `debug.53`~`debug.59` 的全部客户端修复，并解决两条真机告警。
+### 界面
+- 底部两枚药丸（会话统计 / Token 用量）弹层与原生「上下文窗口占用分解」一致：
+  264px popover、`--dsw-*` token 配色、无遮罩、无注释段、数值千分位。
+- 轨迹「未展开」固定单行：`nowrap + ellipsis`，父行 24px 死高不再被撑破，图标不再错位。
+- 「关于 → 更新历史」不再被 prerelease 过滤：历史列表显示全部 Release；
+  Atom 兜底时用 `<content>` 正文填充 notes（无正文则回退到 Release 名称）。
+### 稳定性
+- `ReleaseFeed` 重写：ETag 条件请求（304 不耗额度）、失败指数退避（含 `X-RateLimit-Reset`）、
+  成功结果落盘（`files/release-feed-cache.json`）、`releases.atom` 兜底。
+  真机实测 403（remaining=0）后仍能出 10 条历史。
+- 插件市场索引改走同源代理 `GET /__dsh_android_mobile/market-index`
+  （45s 超时 + 落盘 10 分钟缓存），`dsh-open-market` 分页 RPC 异常时自动回退 + 重试，
+  解决「读取失败 / 无法获取 index.json / 无效的分页数据」。
+### 版本
+- mobile-ui 插件：`1.1.0-203`（三处同源）。
+- `debug.60` 起改为正式版号；`0.2.2-rc.5` 的 debug.* 预发布包全部下架。
+
 ## [0.2.2-rc.5-debug.59] — 2026-11-28
 vc=144
 修两条真机日志里的告警：插件市场说明图片 401、GitHub Release 拉取 403。
