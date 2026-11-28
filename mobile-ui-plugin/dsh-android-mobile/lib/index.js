@@ -653,6 +653,47 @@ send(200, { ok: false, error: String((e && e.message) || e) });
 }
 },
 }), 'dsh-android-mobile: session projection route');
+	// ── 开放市场索引代理（debug.59）──────────────────────────────────────────
+	// 为什么需要：`dsh-open-market` 在页面里直接 fetch https://dshopen.org/index.json
+	// （2.4 MB），移动网络/VPN 下 30 s 超时是常态，用户看到「读取失败 / timeout」。
+	// 这里由引擎侧代取 + 落盘缓存（10 min），页面只读同源小请求。
+	ctx.effect(() => ctx.webServer.register({
+		kind: 'exact',
+		path: '/__dsh_android_mobile/market-index',
+		handler: async (req, res) => {
+			const fs = await import('node:fs/promises');
+			const path = await import('node:path');
+			const home = process.env.DSH_HOME || path.join(process.env.HOME || '', '.dsh');
+			const cache = path.join(home, 'storages/market-index.json');
+			const send = (code, body, type) => {
+				res.writeHead(code, { 'content-type': type || 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+				res.end(body);
+			};
+			let body = null;
+			try {
+				const st = await fs.stat(cache);
+				if (Date.now() - st.mtimeMs < 10 * 60 * 1000) body = await fs.readFile(cache);
+			} catch (e) {}
+			if (!body) {
+				try {
+					const ac = new AbortController();
+					const timer = setTimeout(() => ac.abort(), 45000);
+					const r = await fetch('https://dshopen.org/index.json', { signal: ac.signal });
+					clearTimeout(timer);
+					if (r.ok) {
+						body = Buffer.from(await r.arrayBuffer());
+						await fs.mkdir(path.dirname(cache), { recursive: true });
+						await fs.writeFile(cache, body);
+					}
+				} catch (e) {}
+			}
+			if (!body) {
+				try { body = await fs.readFile(cache); } catch (e) {}
+			}
+			if (!body) return send(502, '{"error":"market index unavailable"}');
+			return send(200, body);
+		},
+	}), 'dsh-android-mobile: market index proxy');
 
 	ctx.effect(() => ctx.webServer.register({
 		kind: 'exact',
