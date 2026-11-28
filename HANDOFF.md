@@ -733,3 +733,20 @@ app/src/main/java/com/dsh/android/EngineManager.kt  MOBILE_UI_VERSION
 ```
 **注意**：热包 gate 是「热包版本 > APK 内置常量」，debug.58 内置 237，
 所以 201 的热包会被静默拒绝（本轮实证：push 201 后 stamp 仍 237）。调试时要么推 > 内置的版本号，要么先装新 APK。
+
+### 10.26 0.2.2-rc.5 正式版（vc145）
+```text
+版本：versionName=0.2.2-rc.5 / versionCode=145
+构建：46158572394（assembleSystemDebug + assembleSystemRelease）
+发布：46160212941 → Release v0.2.2-rc.5（prerelease=false，9 资产）
+APK：dsh-android-0.2.2-rc.5-arm64.apk · 161,698,900 B（release 变体，发行签名）
+插件：plugins-mobile-ui-1.1.0-203.zip · 248,062 B
+```
+**正式版发布流程（与 debug 的差别）**：
+1. `tools/app-version.txt` 去掉 `-debug.N`，vc 递增；CHANGELOG 顶部加 `## [x.y.z]` + `vc=<n>`；
+2. `sh tools/version.sh --check` 必须 PASS；
+3. dispatch `apk.yml`（改的是 tools/CHANGELOG 时不会自动触发，必经手动）；
+4. 取 `dsh-system-release` artifact（**已用 release.keystore 签好**，不需要 sign-upgrade）直接装机；
+5. `publish-apk.yml`：`prerelease=0`、`artifact_name=dsh-system-release`；
+6. 下架该版本全部 `-debug.*` Release 与 tag（DELETE /releases/{id} 与 /git/refs/tags/{tag}）。
+**设备侧**：`files/runtime/plugins/` 清空，靠 APK 内置 1.1.0-203 加载（stamp=1.1.0-203）。
