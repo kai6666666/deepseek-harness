@@ -4678,8 +4678,8 @@ e("span", {}, "‹"), e("span", {}, t("history"))),
 ? e("div", { style: MP_ABOUT_S.sub }, t("checking"))
 : (rel.data.length === 0
 ? e("div", { style: MP_ABOUT_S.sub }, rel.error ? t("netErr") : t("empty"))
-: visible(rel.data).map((x, i) => {
-const notes = x.notes || "";
+: rel.data.map((x, i) => {
+const notes = x.notes || x.name || "";
 const lines = notes.split("\n");
 const isOpen = !!open[x.tag];
 return e("div", { key: x.tag, style: mpDs(MP_ABOUT_S.relCard, "relCard") },

@@ -266,13 +266,16 @@ object ReleaseFeed {
                 val title = tag(chunk, "title")
                 val updated = tag(chunk, "updated").take(10)
                 val link = Regex("<link[^>]*href=\"([^\"]+)\"").find(chunk)?.groupValues?.get(1) ?: ""
+                // GitHub 的 Atom 里带 <content type="html">，就是 Release 正文。
+                // 不取它的话「更新日志」卡片只有标题、正文空白（debug.59 真机现象）。
+                val notes = htmlToText(tag(chunk, "content")).take(60000)
                 if (tagName.isEmpty()) continue
                 val s = JSONObject()
                 s.put("tag", tagName)
                 s.put("name", title.ifEmpty { tagName })
                 s.put("date", updated)
                 s.put("prerelease", tagName.contains("-"))
-                s.put("notes", "")
+                s.put("notes", notes)
                 s.put("page", link)
                 s.put("apk", JSONObject.NULL)
                 s.put("plugin", JSONObject.NULL)
@@ -287,6 +290,21 @@ object ReleaseFeed {
         } finally {
             runCatching { conn?.disconnect() }
         }
+    }
+
+    /** 极简 HTML -> 纯文本：去标签、解实体、压缩空行。Atom 的 content 足够干净。 */
+    private fun htmlToText(html: String): String {
+        if (html.isEmpty()) return ""
+        val stripped = html
+            .replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), "")
+            .replace(Regex("(?i)<br\\s*/?>"), "\n")
+            .replace(Regex("(?i)</(p|div|li|h[1-6])>"), "\n")
+            .replace(Regex("(?s)<[^>]+>"), "")
+        val unescaped = stripped
+            .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", Character.toString(34))
+            .replace("&#39;", "'").replace("&amp;", "&")
+        return unescaped.split("\n").joinToString("\n") { it.trim() }
+            .replace(Regex("\n{3,}"), "\n\n").trim()
     }
 
     private fun tag(xml: String, name: String): String =
