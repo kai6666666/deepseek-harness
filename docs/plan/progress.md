@@ -2621,3 +2621,11 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
 - 0.2.2 删除 `dsh-tool-subagent-control/list-agents` 导出，且 `toolFilter` 配置被移除 → preset broken 被下拉过滤。
 - 改为官方字段：`modelSelection/modelDiscovery`，去掉 list-agents 与 backgroundMode。
 - 真机 `preset-declare.json` ok=true registered broken=null；模式下拉出现红队模式并可选中。
+
+## §4.44 三个随包插件改由官方插件页管理（0.2.2-rc.6）
+
+- APK 内新增 `assets/bundled-plugins/`：market / agnes / app-pet 三份 npm tgz + manifest。
+- 新增 `BundledPlugins`：首启 `dsh plugin --profile web add file:` 安装；状态写 `$DSH_HOME/bundled-plugins-state.json`。
+- 卸载 tombstone、手动版本不覆盖、失败重试；删除 `ensureMarket` / `ensureAgnesMultimodal` 与两份 overlay、两个 zip。
+- 真机：全新 profile 三插件 `rc=0`；官方插件页列出三项；卸载 agnes 后重启不复活；恢复 profile 后引擎就绪。
+- 坑：pnpm store 用 `/data/data/<pkg>` 与 `/data/user/0` 字符串比较，必须统一别名。

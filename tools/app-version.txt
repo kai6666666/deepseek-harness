@@ -1,2 +1,2 @@
-versionName=0.2.2-rc.5
-versionCode=145
+versionName=0.2.2-rc.6
+versionCode=146

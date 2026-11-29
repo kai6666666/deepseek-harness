@@ -787,3 +787,13 @@ APK：dsh-android-0.2.2-rc.5-arm64.apk · 161,698,900 B（release 变体，发�
 用户预设备份：$DSH_HOME/.agent-presets/redteam/agent.cordis.yml.bak-022
 验证：preset-declare ok=true；下拉含红队模式；选中后头部显示红队模式
 ```
+
+## §10.31 随包插件（market / agnes / app-pet）
+
+```text
+资产：app/src/main/assets/bundled-plugins/{manifest.json, *.tgz}（build-bundled-plugins.sh）
+安装：BundledPlugins.provision() → dsh plugin add file:<$DSH_HOME/bundled-plugins/*.tgz>
+状态：$DSH_HOME/bundled-plugins-state.json（initialized/installed/removed）
+规则：卸载不复活；用户版本不覆盖；首次失败不写 initialized
+实测：全新 profile 三插件 rc=0；官方插件页可见；卸载 agnes 重启不复活
+```

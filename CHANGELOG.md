@@ -1,4 +1,18 @@
 # 更新日志
+## [0.2.2-rc.6] — 2026-11-30
+vc=146
+插件市场 / Agnes 多模态 / dsh-app-pet 三个随包插件改为**官方插件页管理**。
+### 插件化
+- APK 只带三份 npm 风格 tgz + `bundled-plugins/manifest.json`；首次启动由
+  `BundledPlugins` 调 `dsh plugin --profile web add file:<tgz>` 装进 profile。
+- 装完后出现在「设置 → 插件 → 已安装」，可启用/关闭、卸载、单独升级。
+- 卸载写 tombstone：重启不再自动装回；用户手动重装则清墓碑转 user-managed。
+- 随包升级只覆盖「仍是我们装的那个版本」；用户换过版本后不再覆盖。
+- 删除旧 `ensureMarket()` / `ensureAgnesMultimodal()`、两份 overlay 与两个 zip 资产。
+### 修复
+- pnpm store 路径按 `/data/data/<pkg>/files` 别名对齐，避免 `ERR_PNPM_UNEXPECTED_STORE`。
+- 首次安装失败不写 `initialized`，下一次启动继续重试。
+
 
 ## [Unreleased] — 收尾（无代码变更）
 
