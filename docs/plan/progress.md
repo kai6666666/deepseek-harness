@@ -2615,3 +2615,9 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
 - 两份 client（main bundle + lib/redteam）同步加 rt-envpage；整页滚动实测 429/2320。
 - assignToolkitFolder 空路径→默认 toolkit 且 mkdir；Android 扫描 depth3/3000。
 - 真机 UI 点击后消息：扫描中 → 已从文件夹分配 0 个工具；API 0.87s。
+
+## §4.43 dsh-purge 1.1.42：红队模式 preset 适配 0.2.2
+
+- 0.2.2 删除 `dsh-tool-subagent-control/list-agents` 导出，且 `toolFilter` 配置被移除 → preset broken 被下拉过滤。
+- 改为官方字段：`modelSelection/modelDiscovery`，去掉 list-agents 与 backgroundMode。
+- 真机 `preset-declare.json` ok=true registered broken=null；模式下拉出现红队模式并可选中。

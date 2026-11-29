@@ -778,3 +778,12 @@ APK：dsh-android-0.2.2-rc.5-arm64.apk · 161,698,900 B（release 变体，发�
 修复：环境适配页整页滚动；自动分配空路径走 $DSH_HOME/redteam/toolkit；手机扫描限深限量
 坑：client.js（bundle）与 lib/redteam/client.js 是两份，改 UI 必须同时改
 ```
+
+## §10.30 dsh-purge 1.1.42-dsh0.2.2
+
+```text
+包：dsh-purge-1.1.42-dsh0.2.2.tar.gz
+修复：presets/redteam/agent.cordis.yml 适配 0.2.2 subagent 配置
+用户预设备份：$DSH_HOME/.agent-presets/redteam/agent.cordis.yml.bak-022
+验证：preset-declare ok=true；下拉含红队模式；选中后头部显示红队模式
+```
