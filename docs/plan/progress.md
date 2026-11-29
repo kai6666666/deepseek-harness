@@ -2622,7 +2622,7 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
 - 改为官方字段：`modelSelection/modelDiscovery`，去掉 list-agents 与 backgroundMode。
 - 真机 `preset-declare.json` ok=true registered broken=null；模式下拉出现红队模式并可选中。
 
-## §4.44 三个随包插件改由官方插件页管理（0.2.2-rc.6）
+## §4.44 三个随包插件改由官方插件页管理（0.2.2-rc.5 / vc146）
 
 - APK 内新增 `assets/bundled-plugins/`：market / agnes / app-pet 三份 npm tgz + manifest。
 - 新增 `BundledPlugins`：首启 `dsh plugin --profile web add file:` 安装；状态写 `$DSH_HOME/bundled-plugins-state.json`。

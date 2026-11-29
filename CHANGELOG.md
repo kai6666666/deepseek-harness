@@ -1,6 +1,6 @@
 # 更新日志
-## [0.2.2-rc.6] — 2026-11-30
-vc=146
+## [0.2.2-rc.5] — 2026-11-30（同版本重发）
+vc=146（versionName 保持 rc.5，仅递增 versionCode）
 插件市场 / Agnes 多模态 / dsh-app-pet 三个随包插件改为**官方插件页管理**。
 ### 插件化
 - APK 只带三份 npm 风格 tgz + `bundled-plugins/manifest.json`；首次启动由
