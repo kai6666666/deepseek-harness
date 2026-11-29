@@ -750,3 +750,13 @@ APK：dsh-android-0.2.2-rc.5-arm64.apk · 161,698,900 B（release 变体，发�
 5. `publish-apk.yml`：`prerelease=0`、`artifact_name=dsh-system-release`；
 6. 下架该版本全部 `-debug.*` Release 与 tag（DELETE /releases/{id} 与 /git/refs/tags/{tag}）。
 **设备侧**：`files/runtime/plugins/` 清空，靠 APK 内置 1.1.0-203 加载（stamp=1.1.0-203）。
+
+## §10.27 dsh-purge 1.1.38-dsh0.2.2 安装与验证
+
+```text
+安装：dsh plugin --profile web add file:/data/local/tmp/dsh-purge138.tgz
+面板：设置 → dsh-purge（清洗/演练台）
+验证：/dsh-purge/status → applied 30→32 / pending 0；/dsh-purge/apply → applied28 already4 missing6 skipped6 failed0
+回滚：/dsh-purge/revert → reverted35 errors0，engine marker 归零
+```
+注意：`applied.json` 存在时插件会在启动后 reapply，即使 `autoApplyOnStart:false`；要彻底干净需还原后清 `$DSH_HOME/dsh-purge/applied.json`。

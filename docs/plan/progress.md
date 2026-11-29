@@ -2596,3 +2596,9 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
   22:34:09 I Release 已由 Atom 兜底：2491 字节
   files/release-feed-cache.json 2654 B，20s 后无重试（退避生效）
 ```
+
+## §4.40 dsh-purge 宿主端 Phase 4：Android 0.2.2 真机可用
+
+- `findAiBase()`：PRoot 引擎根 `/opt/dsh/node_modules/@deepseek-ai`；旧逻辑按 surface 分叉被误判 desktop，报“插件根未找到”。改为有效性快路径（DSH_BASE → /opt/dsh → execPath → argv 祖先）。
+- `pathZone()`：`isInsideDesktopInstall('/opt/dsh/…')` 误判 desktop-install，`allowTargetPath()` 在 web surface 全 false，44 条全 `missing_file` 却返回 `complete:true`。现在 `/opt/dsh` 归 `web-install`。
+- 真机：`applied=28 already=4 missing_file=6 skipped=6 failed=0`；`ACTIVE and MANDATORY=1`、`local web GUI=2`；`node --check` 双通过；重启 `15:04:01 引擎就绪`。
