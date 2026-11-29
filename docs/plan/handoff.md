@@ -760,3 +760,13 @@ APK：dsh-android-0.2.2-rc.5-arm64.apk · 161,698,900 B（release 变体，发�
 回滚：/dsh-purge/revert → reverted35 errors0，engine marker 归零
 ```
 注意：`applied.json` 存在时插件会在启动后 reapply，即使 `autoApplyOnStart:false`；要彻底干净需还原后清 `$DSH_HOME/dsh-purge/applied.json`。
+
+## §10.28 dsh-purge 1.1.39-dsh0.2.2
+
+```text
+安装：dsh plugin --profile web add file:/data/local/tmp/dsh-purge139.tgz
+追加：dsh-purge-redteam / dsh-purge-redteam-store(root=$DSH_HOME/redteam) / dsh-purge-redteam-ui
+演练台：首次点页签 → 授权窗 → 勾三项；之后面板直出
+验证：/dsh-purge/status 200（首次9.5s）；/redteam/api prompts 200
+面板：394×806 视口 h=750，内容可滚动；无「读取失败/timeout」「未定位到 @deepseek-ai」
+```

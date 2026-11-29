@@ -2602,3 +2602,10 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
 - `findAiBase()`：PRoot 引擎根 `/opt/dsh/node_modules/@deepseek-ai`；旧逻辑按 surface 分叉被误判 desktop，报“插件根未找到”。改为有效性快路径（DSH_BASE → /opt/dsh → execPath → argv 祖先）。
 - `pathZone()`：`isInsideDesktopInstall('/opt/dsh/…')` 误判 desktop-install，`allowTargetPath()` 在 web surface 全 false，44 条全 `missing_file` 却返回 `complete:true`。现在 `/opt/dsh` 归 `web-install`。
 - 真机：`applied=28 already=4 missing_file=6 skipped=6 failed=0`；`ACTIVE and MANDATORY=1`、`local web GUI=2`；`node --check` 双通过；重启 `15:04:01 引擎就绪`。
+
+## §4.41 dsh-purge 1.1.39：演练台可用 + 面板超时/半屏修复
+
+- 补三条 profile 行：dsh-purge-redteam / store（root=/data/user/0/com.dsh.android/files/home/.dsh/redteam）/ ui。
+- 实测 `/redteam/api {op:prompts}` 200，返回 plan/recon/… 角色；演练台页签显示「创建靶标 / SQLite」。
+- status：`gatherStateCached(10s)` + inflight；首帧 9.5s，热态缓存命中。客户端超时 60s，失败保留旧状态。
+- 窄屏 clampDockGeom 强制铺满：394×806 → y=48 h=750，`.dshp-root` clientH=655 scrollH=2637。
