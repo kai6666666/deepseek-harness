@@ -37,6 +37,12 @@
       ],
       "platform": "web",
       "immediately": true
+    },
+    "manifestVersion": 1,
+    "compatibility": {
+      "dshReleases": {
+        "0.2.2-rc.5": "compatible"
+      }
     }
   },
   "peerDependencies": {

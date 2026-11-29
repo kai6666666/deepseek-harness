@@ -36,8 +36,11 @@ REQUIRED = [
     # 无线调试 adb 工具链是 arm64 设备资产，单独在 required_for() 里加。
     # 插件资产（build-plugin-assets.sh 一次打齐）
     "mobile-ui.zip",
-    "agnes-multimodal.zip", "preset-razor.zip", "preset-skills.zip",
-    "core-memory.zip", "market-plugin.zip",
+    "preset-razor.zip", "preset-skills.zip", "core-memory.zip",
+    "bundled-plugins/manifest.json",
+    "bundled-plugins/dsh-android-market-1.0.0.tgz",
+    "bundled-plugins/dsh-agnes-multimodal-1.0.0.tgz",
+    "bundled-plugins/dsh-app-pet-1.0.3.tgz",
     "shell-tool.zip", "root-tool.zip", "bubble-tool.zip",
     "statusbar-tool.zip", "uiagent-tool.zip", "logs-tool.zip",
     "browser-tool.zip", "browser-pane.zip", "pet-bridge.zip",

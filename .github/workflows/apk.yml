@@ -154,8 +154,10 @@ jobs:
           grep -q '__mpDrawerFixV5' mobile-ui-plugin/dsh-android-mobile/lib/client.js && echo 'OK client.js 带 v5 侧栏补丁' || { echo '::error::client.js 缺少 __mpDrawerFixV5'; exit 1; }
           grep -q 'mpMarketShell' mobile-ui-plugin/dsh-android-mobile/lib/client.js && echo 'OK client.js 带插件市场容器契约' || { echo '::error::client.js 缺少 mpMarketShell'; exit 1; }
 
-      - name: 现场打包插件资产（15 个 zip）
+      - name: 现场打包插件资产（13 个 zip）
         run: bash tools/build-plugin-assets.sh
+      - name: 打包随包插件 tgz（市场 / 多模态 / 桌宠）
+        run: bash tools/build-bundled-plugins.sh
 
       - name: 校验 mobile-ui.zip 带单一入口补丁（__mpDrawerFixV5）
         run: |

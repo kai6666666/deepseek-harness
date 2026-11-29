@@ -1,0 +1,7 @@
+# dsh-android-market bundle patch
+#
+# 把插件市场挂进配置树。entry id 必须与包名一致，DSH 插件页按它显示
+# 「已安装」与开关；卸载时插件管理器会同时移除依赖与这一行。
+- insert:
+    - id: dsh-android-market
+      name: 'dsh-android-market'

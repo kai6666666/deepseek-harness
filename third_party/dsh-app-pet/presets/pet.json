@@ -1,0 +1,169 @@
+{
+  "name": "蓝毛小女仆",
+  "description": "吃白饭的蓝色大肥鱼，赖在悬浮球里不走了。素材随包分发（assets/webm），装上即用。",
+  "assets": "assets/webm",
+  "sources": {
+    "idle-main": "待机呼吸休闲",
+    "hum": "悠闲哼歌",
+    "rubik": "原地专心玩魔方",
+    "code": "写代码",
+    "nap": "原地小憩沉眠",
+    "rice": "吃白饭",
+    "stretch": "超大伸懒腰",
+    "yawn": "哈欠连天",
+    "snack": "偷吃零食被抓住",
+    "fan": "摇扇纳凉",
+    "turn": "东张西望",
+    "drag": "被鼠标拖拽悬空反馈",
+    "click-a": "点击回应-开心跃动",
+    "click-b": "点击回应-害羞惊讶",
+    "click-c": "点击回应-傲娇生气",
+    "click-d": "点击回应-元气挥手",
+    "walk-a": "螃蟹走路",
+    "walk-b": "原地漂浮踏步",
+    "think": "工作状态-思考冒泡",
+    "work": "工作状态-忙碌点按",
+    "result": "工作状态-清点归档",
+    "wait": "工作状态-原地踱步张望",
+    "success": "工作状态-雀跃庆祝",
+    "error": "工作状态-垂头叹气冒汗"
+  },
+  "actions": {
+    "idle-main": "idle-main",
+    "hum": "hum",
+    "rubik": "rubik",
+    "code": "code",
+    "nap": "nap",
+    "rice": "rice",
+    "stretch": "stretch",
+    "yawn": "yawn",
+    "snack": "snack",
+    "fan": "fan",
+    "turn": "turn",
+    "drag": "drag",
+    "click-a": "click-a",
+    "click-b": "click-b",
+    "click-c": "click-c",
+    "click-d": "click-d",
+    "walk-a": "walk-a",
+    "walk-b": "walk-b",
+    "think": "think",
+    "work": "work",
+    "result": "result",
+    "wait": "wait",
+    "success": "success",
+    "error": "error"
+  },
+  "pools": {
+    "idle": [
+      "idle-main",
+      "hum",
+      "rubik",
+      "code",
+      "nap",
+      "rice",
+      "stretch",
+      "yawn",
+      "snack",
+      "fan"
+    ],
+    "turn": [
+      "turn"
+    ],
+    "drag": [
+      "drag"
+    ],
+    "click": [
+      "click-a",
+      "click-b",
+      "click-c",
+      "click-d"
+    ],
+    "move": [
+      "walk-a",
+      "walk-b"
+    ]
+  },
+  "poolWeights": {
+    "idle": 10,
+    "turn": 2
+  },
+  "actionMap": {
+    "idle": "idle-main",
+    "thinking": "think",
+    "working": "work",
+    "waiting": "wait",
+    "error": "error",
+    "result": "result",
+    "success": "success"
+  },
+  "moveParams": {
+    "walk-a": {
+      "minDp": 50,
+      "maxDp": 130
+    },
+    "walk-b": {
+      "minDp": 24,
+      "maxDp": 70
+    }
+  },
+  "appearance": {
+    "shape": "path",
+    "shapePath": "M0 0 L160 0 L160 142 L0 142 Z",
+    "shapeViewBox": "0 0 160 142",
+    "size": 160,
+    "boxWidth": 160,
+    "boxHeight": 142,
+    "cornerRadius": 16,
+    "showDot": false,
+    "bgOpacity": 0,
+    "bg": "#00000000",
+    "avatar": "none",
+    "avatarScale": 1,
+    "flipOnTurn": true,
+    "throwEnabled": true,
+    "edgeSnap": false
+  },
+  "move": {
+    "enabled": true,
+    "intervalSec": 30,
+    "minDp": 40,
+    "maxDp": 120
+  },
+  "statusAutoHideMs": 4000,
+  "workStatusTexts": [
+    [
+      "发着呆呢~",
+      "闲下来了，摸会儿鱼",
+      "在桌面上溜达两圈"
+    ],
+    [
+      "正在认真想下一步呢",
+      "让我整理一下思路~",
+      "正在梳理接下来要做什么"
+    ],
+    [
+      "正在处理任务呢",
+      "这一步正在进行中哦",
+      "正在继续干活呢，别打扰我~"
+    ],
+    [
+      "需要你确认一下呢",
+      "这里要等你看一下哦",
+      "轮到你来决定啦，等你~"
+    ],
+    [
+      "这一步好像没跑通呢",
+      "刚才的操作遇到点问题哦",
+      "这里卡了一下，再等等你呢"
+    ],
+    [
+      "这一步处理好啦，接着看下一步",
+      "搞定一步，继续看看哦~"
+    ],
+    [
+      "这一轮搞定啦，真棒！",
+      "任务完成咯，可以摸鱼啦~"
+    ]
+  ]
+}

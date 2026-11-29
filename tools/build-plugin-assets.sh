@@ -28,11 +28,9 @@ PAIRS=(
   "browser-pane:mobile-ui-plugin/dsh-android-browser-pane"
   "pet-bridge:mobile-ui-plugin/dsh-android-pet"
   "mobile-ui:mobile-ui-plugin/dsh-android-mobile"
-  "market-plugin:market-plugin/dsh-android-market"
   "core-memory:core-memory-plugin/dsh-core-memory"
   "preset-skills:preset-skills-plugin/dsh-preset-skills"
   "preset-razor:preset-razor-plugin/dsh-preset-razor"
-  "agnes-multimodal:agnes-multimodal-plugin/dsh-agnes-multimodal"
 )
 
 ok=0

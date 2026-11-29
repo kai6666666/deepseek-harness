@@ -2348,72 +2348,6 @@ class EngineManager private constructor(private val context: Context) {
     }
 
     /**
-     * 解出 Agnes 多模态插件（`generate_image` / `generate_video` + 多模态配置页）。
-     *
-     * 与 [ensureMobileUi] 同一套做法、同一套理由：包解到 `$DSH_HOME/agnes-multimodal/`
-     * 而不是 profile 的 `node_modules`（那里归 pnpm 管，本包不在 profile 的
-     * `dependencies` 里，用户每装一次插件就会被挪进 `node_modules/.ignored/`，
-     * overlay 里的包名随即解析失败）。
-     *
-     * 幂等判据是版本戳而不是「文件在不在」：插件随 APK 升级而变，只看文件存在
-     * 会让老设备永远停在旧版。
-     */
-    private fun ensureAgnesMultimodal() {
-        // ⚠️ **必须早于下面的版本戳提前返回**：本故障只出现在老设备上（版本戳已经
-        // 是最新），放末尾就等于「永远不会执行」，修了个寂寞。
-        //
-        // 清理 profile 里的同名副本。老版本或插件管理器可能把本包装进
-        // `profiles/<p>/node_modules/`，而 App 的 overlay 又按 `file://` 挂了同一份，
-        // `dsh-client-modules` 的 `reconcilePackage()` 会判成「同一包来自两个
-        // Loader 源」并抛错 ⇒ `modules (required)` 不激活 ⇒ **引擎起不来、界面打不开**：
-        //
-        //   client-modules: package dsh-agnes-multimodal resolves from multiple active
-        //   Loader sources: "dsh-agnes-multimodal" from .../profiles/web/,
-        //   "file://.../agnes-multimodal/dsh-agnes-multimodal/lib/index.js" from .../profiles/web/
-        //
-        // 与 [ensureMobileUi] 末尾那行**同构、同一套理由**（它清的是自己那份）。
-        // 判据是「包解析得到 client bundle」而不是「目录在不在」：删掉后裸包名那条
-        // entry 的 `locatePkgJson()` 返回 undefined，源数就回到 1。
-        File(dshHome, "profiles").listFiles()?.forEach { profile ->
-            val duplicate = File(profile, "node_modules/$AGNES_MM_PACKAGE")
-            if (duplicate.exists() && duplicate.deleteRecursively()) {
-                Log.i(TAG, "已清理 profile 里重复的 $AGNES_MM_PACKAGE 副本: ${profile.name}")
-            }
-        }
-
-        val target = File(dshHome, "$AGNES_MM_DIR/$AGNES_MM_PACKAGE")
-        val clientJs = File(target, "lib/client.js")
-        val stamp = File(target, AGNES_MM_STAMP)
-
-        if (clientJs.isFile && clientJs.length() > 0 &&
-            stamp.isFile && stamp.readText().trim() == AGNES_MM_VERSION
-        ) {
-            return
-        }
-
-        try {
-            target.deleteRecursively()
-            java.util.zip.ZipInputStream(context.assets.open(AGNES_MM_ASSET).buffered()).use { zis ->
-                var entry = zis.nextEntry
-                while (entry != null) {
-                    if (!entry.isDirectory) {
-                        val out = File(target, entry.name)
-                        out.parentFile?.mkdirs()
-                        out.outputStream().use { zis.copyTo(it) }
-                    }
-                    zis.closeEntry()
-                    entry = zis.nextEntry
-                }
-            }
-            stamp.writeText(AGNES_MM_VERSION)
-            Log.i(TAG, "已安装 Agnes 多模态插件 $AGNES_MM_PACKAGE $AGNES_MM_VERSION (${clientJs.length()} 字节)")
-        } catch (t: Throwable) {
-            // 装不上不阻断启动：只是少了两个生成工具
-            Log.w(TAG, "安装 Agnes 多模态插件失败: ${t.message}")
-        }
-    }
-
-    /**
      * 把内置号池接到 Agnes 多模态插件上（写 `$DSH_HOME/ag-multimodal.json`）。
      *
      * 插件调 `readAccounts()` 拿账号池，每条形如 `{endpoint, key}`，然后直接
@@ -2491,40 +2425,6 @@ class EngineManager private constructor(private val context: Context) {
         } catch (t: Throwable) {
             // 修复失败不阻断启动：插件会回落到它自带的默认账号
             Log.w(TAG, "写入 Agnes 账号池失败（不影响启动）: ${t.message}")
-        }
-    }
-
-    /**
-     * 写出挂载 Agnes 多模态插件的 overlay，返回其路径；不可用时返回 null。
-     *
-     * 与 [writeMobileUiPatch] 同构：`--patch` 在 profile 层**之后**应用，优先级
-     * 更高，且完全由本 App 拥有，升级时整体覆盖即可。`name` 用 `file://` 绝对
-     * URL，因为包在 pnpm 管辖之外、按裸包名解析不到。
-     */
-    private fun writeAgnesMultimodalPatch(): File? {
-        val patch = File(dshHome, AGNES_MM_PATCH)
-        val entry = File(dshHome, "$AGNES_MM_DIR/$AGNES_MM_PACKAGE/lib/index.js")
-        if (!entry.isFile) {
-            Log.w(TAG, "Agnes 多模态插件入口不存在，跳过挂载: ${entry.absolutePath}")
-            return null
-        }
-        return try {
-            val url = "file://${entry.absolutePath}"
-            patch.writeText(
-                """
-                # 由 DSH Android 客户端生成，请勿手改（每次启动会整体覆盖）。
-                # 挂载 Agnes 多模态插件；插件包随 APK 分发，已解到 .dsh/${AGNES_MM_DIR}。
-                # 用 file:// 绝对路径挂载：包刻意放在 profile 的 node_modules 之外，
-                # 否则用户每次用插件管理器装东西都会被 pnpm 挪进 .ignored/。
-                - insert:
-                    - id: $AGNES_MM_PACKAGE
-                      name: '$url'
-                """.trimIndent() + "\n"
-            )
-            patch
-        } catch (t: Throwable) {
-            Log.w(TAG, "写入 Agnes 多模态 overlay 失败: ${t.message}")
-            null
         }
     }
 
@@ -2999,126 +2899,6 @@ class EngineManager private constructor(private val context: Context) {
             Log.i(TAG, "已清理旧的跨会话记忆 overlay（改由 profile bundle 挂载）")
         }
     }
-
-    /**
-     * 解出插件市场（dsh-android-market）到 `$DSH_HOME/market/`。
-     *
-     * 与 [ensureCoreMemory] / [ensureMobileUi] 同一套做法、同一套理由：包解到
-     * `$DSH_HOME` 下而不是 profile 的 `node_modules`（那里归 pnpm 管，本包不在 profile
-     * 的 `dependencies` 里，用户每装一次插件就会被挪进 `node_modules/.ignored/`，
-     * overlay 里的包名随即解析失败）。
-     *
-     * ⚠️ **`lib/collect.mjs` 与 `lib/seed.json` 必须一起解出来**：宿主半
-     * `lib/index.js` 用相对路径 `from './collect.mjs'` 导入采集核心，并用
-     * `new URL('./seed.json', import.meta.url)` 定位离线种子。少任何一个，
-     * 插件在 `import` 阶段就 `ERR_MODULE_NOT_FOUND`，宿主半整个不激活 ——
-     * 报错只在引擎启动日志里出现一次，界面上表现为「设置页里没有插件市场」。
-     *
-     * 幂等判据是版本戳而不是「文件在不在」：插件随 APK 升级而变，只看文件存在
-     * 会让老设备永远停在旧版（尤其是 `lib/seed.json` 那份离线目录）。
-     */
-    private fun ensureMarket() {
-        val target = File(dshHome, "$MARKET_DIR/$MARKET_PACKAGE")
-        val clientJs = File(target, "lib/client.js")
-        val stamp = File(target, MARKET_STAMP)
-
-        if (clientJs.isFile && clientJs.length() > 0 &&
-            stamp.isFile && stamp.readText().trim() == MARKET_VERSION
-        ) {
-            return
-        }
-
-        try {
-            target.deleteRecursively()
-            java.util.zip.ZipInputStream(context.assets.open(MARKET_ASSET).buffered()).use { zis ->
-                var entry = zis.nextEntry
-                while (entry != null) {
-                    if (!entry.isDirectory) {
-                        val out = File(target, entry.name)
-                        out.parentFile?.mkdirs()
-                        out.outputStream().use { zis.copyTo(it) }
-                    }
-                    zis.closeEntry()
-                    entry = zis.nextEntry
-                }
-            }
-            stamp.writeText(MARKET_VERSION)
-            Log.i(TAG, "已安装插件市场 $MARKET_PACKAGE $MARKET_VERSION (${clientJs.length()} 字节)")
-        } catch (t: Throwable) {
-            // 装不上不阻断启动：只是少了市场，官方的「输入包名安装」照常可用
-            Log.w(TAG, "安装插件市场失败: ${t.message}")
-        }
-    }
-
-    /**
-     * 写出挂载 dsh-android-market 的 overlay，返回其路径；不可用时返回 null。
-     *
-     * 与其它 `writeXxxPatch` 同构：`--patch` 在 profile 层**之后**应用，优先级
-     * 更高，且完全由本 App 拥有，升级时整体覆盖即可。`name` 用 `file://` 绝对
-     * URL，因为包在 pnpm 管辖之外、按裸包名解析不到。
-     *
-     * ⚠️ 浏览器半（设置页的「插件市场」分节）由 `dsh-client-modules` 通过 package.json
-     * 的 `dsh.client` 声明 + `exports["./client"]` 自动编入，**不需要**在这里声明。
-     *
-     * ⚠️ 与 `plugin-manager` 那条 overlay 是**不同 id 的条目**（那边 `- id:` 覆盖 config，
-     * 这边 `- insert:` 加新条目），两者不互相覆盖，所以先后顺序不影响正确性 ——
-     * 调用点上把它排在 `writePluginManagerPatch()` 附近只是就近分组。
-     */
-    private fun writeMarketPatch(): File? {
-        val patch = File(dshHome, MARKET_PATCH)
-        val entry = File(dshHome, "$MARKET_DIR/$MARKET_PACKAGE/lib/index.js")
-        if (!entry.isFile) {
-            Log.w(TAG, "插件市场入口不存在，跳过挂载: ${entry.absolutePath}")
-            return null
-        }
-        return try {
-            val url = "file://${entry.absolutePath}"
-            patch.writeText(
-                """
-                # 由 DSH Android 客户端生成，请勿手改（每次启动会整体覆盖）。
-                # 挂载插件市场；插件包随 APK 分发，已解到 .dsh/${MARKET_DIR}。
-                # 用 file:// 绝对路径挂载：包刻意放在 profile 的 node_modules 之外，
-                # 否则用户每次用插件管理器装东西都会被 pnpm 挪进 .ignored/。
-                - insert:
-                    - id: $MARKET_PACKAGE
-                      name: '$url'
-                # 插件市场的**网络行为**：默认 fetchTimeoutMs 15 s、cacheTtlMs 10 min。
-                # 这里把单次抓取压到 3 s（够慢网跑完一个 index.json），缓存拉长到 1 h。
-                #
-                # ⚠️⚠️⚠️ **整个 `- id: plugin-market` 段已于 debug.45 删除**，原因见下：
-                #   真机 logcat 拿到官方明确拒绝（debug.44 探针）：
-                #     {"code":"gateway/internal",
-                #      "message":"Configuration for \"plugin-market\" is overridden
-                #                 by a home patch or command-line overlay"}
-                #   ⇒ 只要 `plugin-market` 还出现在**任何** patch 里（哪怕只写
-                #     fetchTimeoutMs），settings.update 就整体被拒，用户在
-                #     「索引源」里加/删都会报「无法保存索引源」。
-                #   ⇒ 代价：拿不回 3 s 抓取超时与 1 h 缓存（回到官方默认 15 s / 10 min）。
-                #     这个交换是划算的：**能改索引源** 远比 **少等几秒** 重要，
-                #     而且缓存仍是 10 min，不是每次都干等。
-                #
-                # ⚠️⚠️ 这里曾**故意不写 `indexes`**（更早的一版），那只是治了一半：
-                #   `config:` 是**整段替换**，而 `--patch` 在 profile 层**之后**应用、
-                #   优先级更高。原来这里硬编码了 dshopen.org 与 jsdelivr 两条，于是
-                #   用户在「发现 → 索引源」里**删不掉、加不进**：
-                #     · 点垃圾桶 → setIndexes → settings.update（写 profile 层）
-                #     · 下次启动本文件又把这个 config 整段盖回去
-                #     · 更糟的是 settings.update 在 patch 层压制下会抛错，
-                #       UI 上表现为红字「无法保存索引源」——而用户以为自己操作错了。
-                #   索引源归**用户**，不归客户端：首次没有索引时页面会提示「添加索引源」，
-                #   用户自己加即可，客户端不再替他决定。
-                #
-                # 本文件现在**只做一件事**：用 insert 把随 APK 分发的市场包挂上。
-                # 不再覆盖 plugin-market 的任何 config —— 这是用户能改索引源的前提。
-                """.trimIndent() + "\n"
-            )
-            patch
-        } catch (t: Throwable) {
-            Log.w(TAG, "写入插件市场 overlay 失败: ${t.message}")
-            null
-        }
-    }
-
 
     /**
      * 解出内置号池的注入库（`keyinject.bin` → `filesDir/libkeyinject.so`）。
@@ -6837,6 +6617,21 @@ class EngineManager private constructor(private val context: Context) {
             val rescueProfileDir = ensureRescueProfile()
             rescueAvailable = rescueProfileDir != null
             if (!rescueAvailable) EventLog.record("rescue.profile.unavailable")
+            // 随包插件：首次启动用官方插件链装进 profile，之后归插件页管理。
+            // 必须早于 preflight：全新设备上 profile 还不存在，先由 plugin add 创建。
+            runCatching {
+                val installer = RootfsInstaller(context)
+                val host = ProotHost(
+                    context, installer.resolveManifest(),
+                    dshHome = dshHome, workspace = workspaceDir,
+                )
+                try {
+                    BundledPlugins.provision(context, dshHome, host)
+                } finally {
+                    runCatching { host.stop() }
+                }
+                BundledPlugins.cleanupLegacy(dshHome)
+            }.onFailure { Log.w(TAG, "随包插件安装失败（不阻断启动）: ${it.message}") }
             val wantsRescue = RescueBoot.tier().tier == RescueBoot.Tier.RESCUE
             if (wantsRescue && !rescueAvailable) {
                 failStart(generation, "救援 profile 初始化失败；保留现有数据")
@@ -6881,12 +6676,10 @@ class EngineManager private constructor(private val context: Context) {
         // P1-b：**不做自动检查/自动下载** —— 「检查更新」只由用户在「关于」页点击触发
         //（曾因启动自动拉包把缺 lib/index.js 的坏包装上，界面直接退回桌面布局）。
         runCatching { seedDefaultSettings() }
-        runCatching { ensureAgnesMultimodal() }
         runCatching { seedAgnesAccounts() }
         runCatching { ensurePresetRazor() }
         runCatching { ensurePresetSkills() }
         runCatching { ensureCoreMemory() }
-        runCatching { ensureMarket() }
         runCatching { ensureKeyPoolProvider() }
         runCatching { ensureDefaultModel() }
         runCatching { ensureBubbleTool() }
@@ -6933,8 +6726,6 @@ class EngineManager private constructor(private val context: Context) {
         var overlays = listOfNotNull(
             writeMobileUiPatch(),
             writeBrowserPanePatch(),
-            writeAgnesMultimodalPatch(),
-            writeMarketPatch(),
             writeProotSandboxPatch(),
             writeWorkspacePatch(),
             writeSessionSearchPatch(),
@@ -7809,18 +7600,7 @@ class EngineManager private constructor(private val context: Context) {
          */
         private const val MOBILE_UI_DIR = "mobile-ui"
 
-        /** Agnes 多模态插件（dsh-agnes-multimodal）：资产名、包名、overlay 文件名。 */
-        private const val AGNES_MM_ASSET = "agnes-multimodal.zip"
-        private const val AGNES_MM_PACKAGE = "dsh-agnes-multimodal"
-        private const val AGNES_MM_PATCH = "agnes-multimodal.patch.yml"
-
-        /** 解包目录，相对 `$DSH_HOME`；与 [MOBILE_UI_DIR] 同理，刻意在 pnpm 管辖之外。 */
-        private const val AGNES_MM_DIR = "agnes-multimodal"
-
-        /** 插件内容版本戳：改了 `agnes-multimodal.zip` 里任何东西都必须改这里。 */
-        private const val AGNES_MM_VERSION = "1.0.0-4"
-        private const val AGNES_MM_STAMP = ".agnes_mm_version"
-
+        
         /** 插件自己的账号池状态文件（`lib/index.js` 的 `readAccounts()` 读的就是它）。 */
         private const val AGNES_MM_STATE = "ag-multimodal.json"
 
@@ -8060,25 +7840,9 @@ class EngineManager private constructor(private val context: Context) {
         private const val CORE_MEMORY_VERSION = "1.0.0-2"
         private const val CORE_MEMORY_STAMP = ".core_memory_version"
 
-        /** 插件市场（dsh-android-market）：资产名、包名、overlay 文件名。 */
-        private const val MARKET_ASSET = "market-plugin.zip"
-        private const val MARKET_PACKAGE = "dsh-android-market"
-        private const val MARKET_PATCH = "market.patch.yml"
-
+        
         /** 「默认安装源已经种过一次」的标记；有它就不再生成 plugin-manager overlay。 */
         private const val SEEDED_PLUGIN_MANAGER = ".plugin-manager-seeded"
-
-        /** 解包目录，相对 `$DSH_HOME`；与 [MOBILE_UI_DIR] 同理，刻意在 pnpm 管辖之外。 */
-        private const val MARKET_DIR = "market"
-
-        /**
-         * 内容版本戳：改了 `market-plugin.zip` 里任何东西都必须改这里。
-         *
-         * ⚠️ 尤其**重跑 `tools/market-collect.mjs` 更新了 `lib/seed.json` 之后**
-         * 也要改 —— 否则老设备会继续用包里那份旧种子。
-         */
-        private const val MARKET_VERSION = "1.0.0-6"
-        private const val MARKET_STAMP = ".market_version"
 
         /**
          * link()/linkat() 语义转译层（LD_PRELOAD）。
