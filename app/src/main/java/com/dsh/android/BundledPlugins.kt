@@ -52,7 +52,7 @@ internal object BundledPlugins {
         }
         if (manifest.isEmpty()) return true
 
-        prepareAssets(context, manifest)
+        prepareAssets(context, dshHome, manifest)
 
         val stateFile = File(dshHome, STATE_FILE)
         val state = runCatching { JSONObject(stateFile.readText()) }.getOrElse { JSONObject() }
@@ -147,7 +147,7 @@ internal object BundledPlugins {
             }
         }
 
-        if (changed || !initialized) {
+        if (ok && (changed || !initialized)) {
             val out = JSONObject()
                 .put("initialized", true)
                 .put("installed", installed)
@@ -204,8 +204,14 @@ internal object BundledPlugins {
         return runCatching { JSONObject(pkg.readText()).optString("version") }.getOrDefault("")
     }
 
-    private fun prepareAssets(context: Context, manifest: List<Entry>) {
-        val dir = File(context.filesDir, ASSET_DIR)
+    private fun debug(dshHome: File, line: String) {
+        runCatching {
+            File(dshHome, "bundled-plugins-install.log").appendText(line + "\n")
+        }
+    }
+
+    private fun prepareAssets(context: Context, dshHome: File, manifest: List<Entry>) {
+        val dir = File(dshHome, ASSET_DIR)
         dir.mkdirs()
         for (entry in manifest) {
             val target = File(dir, entry.asset)
@@ -222,7 +228,7 @@ internal object BundledPlugins {
     }
 
     private fun install(context: Context, dshHome: File, host: ProotHost, entry: Entry): Boolean {
-        val tgz = File(File(context.filesDir, ASSET_DIR), entry.asset)
+        val tgz = File(File(dshHome, ASSET_DIR), entry.asset)
         if (!tgz.isFile || tgz.length() == 0L) {
             Log.w(TAG, "${entry.name}: 资产缺失 ${tgz.absolutePath}")
             return false
@@ -242,6 +248,7 @@ internal object BundledPlugins {
             put("NODE_PATH", "/opt/dsh/node_modules")
             put("LANG", "C.UTF-8")
         }
+        debug(dshHome, "[${entry.name}] start cmd=plugin add file:${tgz.absolutePath}")
         val cmd = listOf(
             "/usr/local/bin/node",
             "/opt/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js",
@@ -264,6 +271,7 @@ internal object BundledPlugins {
             }
             reader.join(1500)
             val code = proc.exitValue()
+            debug(dshHome, "[${entry.name}] rc=$code output=${out.toString().take(2000)}")
             if (code == 0) {
                 Log.i(TAG, "${entry.name} 安装完成")
                 true
