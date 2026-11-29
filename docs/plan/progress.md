@@ -2609,3 +2609,9 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
 - 实测 `/redteam/api {op:prompts}` 200，返回 plan/recon/… 角色；演练台页签显示「创建靶标 / SQLite」。
 - status：`gatherStateCached(10s)` + inflight；首帧 9.5s，热态缓存命中。客户端超时 60s，失败保留旧状态。
 - 窄屏 clampDockGeom 强制铺满：394×806 → y=48 h=750，`.dshp-root` clientH=655 scrollH=2637。
+
+## §4.42 dsh-purge 1.1.41：环境适配滚动与自动分配
+
+- 两份 client（main bundle + lib/redteam）同步加 rt-envpage；整页滚动实测 429/2320。
+- assignToolkitFolder 空路径→默认 toolkit 且 mkdir；Android 扫描 depth3/3000。
+- 真机 UI 点击后消息：扫描中 → 已从文件夹分配 0 个工具；API 0.87s。
