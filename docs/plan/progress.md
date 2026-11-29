@@ -2629,3 +2629,9 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
 - 卸载 tombstone、手动版本不覆盖、失败重试；删除 `ensureMarket` / `ensureAgnesMultimodal` 与两份 overlay、两个 zip。
 - 真机：全新 profile 三插件 `rc=0`；官方插件页列出三项；卸载 agnes 后重启不复活；恢复 profile 后引擎就绪。
 - 坑：pnpm store 用 `/data/data/<pkg>` 与 `/data/user/0` 字符串比较，必须统一别名。
+
+## §4.45 v0.2.2-rc.5 同版本重发（vc146）
+
+- versionName 保持 `0.2.2-rc.5`，versionCode 145 → 146。
+- CI run 46294906087 出包；release `v0.2.2-rc.5` tag 指向 `36c34cc`，APK 与 SHA256SUMS 已覆盖上传。
+- 真机安装：versionName=0.2.2-rc.5 / versionCode=146，引擎就绪，三插件仍在 profile。
