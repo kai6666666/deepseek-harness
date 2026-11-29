@@ -238,21 +238,28 @@ internal object BundledPlugins {
             Log.w(TAG, "${entry.name}: sha256 不匹配（期望 ${entry.sha256.take(16)}…，实际 ${digest.take(16)}…）")
             return false
         }
+        // ⚠️ 必须用 /data/data/<pkg>/files 这一别名，不能用 filesDir.absolutePath。
+        // 真机上 filesDir 给的是 /data/user/0/...，而现有 profile 的 pnpm store 是在
+        // /data/data/... 下建的；pnpm 按字符串比较 store 路径，两者不等就直接报
+        // ERR_PNPM_UNEXPECTED_STORE，插件一个都装不上。
+        val dataRoot = "/data/data/${context.packageName}/files"
+        val guestDshHome = "$dataRoot/home/.dsh"
+        val guestTgz = "$guestDshHome/$ASSET_DIR/${entry.asset}"
         val env = buildMap {
-            put("HOME", File(context.filesDir, "home").absolutePath)
-            put("DSH_HOME", dshHome.absolutePath)
-            put("DSH_USER_HOME", File(context.filesDir, "home").absolutePath)
-            put("DSH_FILES", context.filesDir.absolutePath)
-            put("TMPDIR", File(context.filesDir, "runtime/rootfs/tmp").absolutePath)
+            put("HOME", "$dataRoot/home")
+            put("DSH_HOME", guestDshHome)
+            put("DSH_USER_HOME", "$dataRoot/home")
+            put("DSH_FILES", dataRoot)
+            put("TMPDIR", "$dataRoot/runtime/rootfs/tmp")
             put("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
             put("NODE_PATH", "/opt/dsh/node_modules")
             put("LANG", "C.UTF-8")
         }
-        debug(dshHome, "[${entry.name}] start cmd=plugin add file:${tgz.absolutePath}")
+        debug(dshHome, "[${entry.name}] start cmd=plugin add file:$guestTgz")
         val cmd = listOf(
             "/usr/local/bin/node",
             "/opt/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js",
-            "plugin", "--profile", PROFILE, "add", "file:${tgz.absolutePath}",
+            "plugin", "--profile", PROFILE, "add", "file:$guestTgz",
         )
         return try {
             val proc = host.startCommand(cmd, env, mergeError = true)
