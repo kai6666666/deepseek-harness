@@ -56,6 +56,7 @@
 | [key-pool.md](key-pool.md) | ⑮ 内置号池 | TLS 层注入、固定槽位表耗尽、必须降级 HTTP/1.1、等长替换 |
 | [webview-compat.md](webview-compat.md) | ⑯ 旧 WebView 内核白屏 | 前端 bundle 降级编译（不是 polyfill），v2/v19 两轮教训 |
 | [keep-alive.md](keep-alive.md) | 后台保活与通知栏实时状态 | 任务切后台不能断；键盘升起遮挡 |
+| [bundled-plugins.md](bundled-plugins.md) | **随包插件** | market / Agnes 多模态 / app-pet 的 manifest、状态机、pnpm 路径坑与验收 |
 | [mobile-ui.md](mobile-ui.md) | 移动端 UI 插件 | 为什么解到 $DSH_HOME/mobile-ui、别名桥接、+ 菜单时序、安全键盘 |
 | [mobile-ui-rc3.md](mobile-ui-rc3.md) | 移动端 UI × rc3 | 三处「更多」菜单与抽屉的冲突、右栏创建插件收右栏；一条命令跑 6 条断言 |
 | [engine-0.2.2.md](engine-0.2.2.md) | 引擎升级到 0.2.2-alpha.2 | 锚点 5/5、UI 6/6、7 个工具插件 mock 跑通、dev-env 六组、装机出包 |
