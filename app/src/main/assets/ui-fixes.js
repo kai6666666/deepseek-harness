@@ -20,6 +20,8 @@
  *   ⑤ 插件页右上角「添加插件」双段按钮跟随浅色/深色，不再走 primary 的黑白反转；
  *   ⑥ 智能体团队提示气泡改为主题自适应、可点外关闭/×关闭、锚定 i 按钮并夹在视口内。
  *   旧 mobile-ui 的硬编码气泡只做 CSS 隐藏，避免与新版重复。
+ *   vc149：触发条件收紧为「关于智能体团队协作」的 aria-label，
+ *   右侧栏/分栏/更多/诊断等按钮不再触发；切页/滚动/点外部自动关闭。
  */
 (function () {
   'use strict';
@@ -182,6 +184,9 @@
         if (ev.key === 'Escape' || ev.keyCode === 27) hide();
       });
       window.addEventListener('resize', hide);
+      window.addEventListener('popstate', hide);
+      window.addEventListener('hashchange', hide);
+      document.addEventListener('visibilitychange', function () { if (document.hidden) hide(); });
       document.addEventListener('scroll', hide, true);
       return tip;
     }
@@ -223,23 +228,28 @@
       if (timer) clearTimeout(timer);
       timer = setTimeout(hide, 8000);
     }
+    function teamInfoButton(node) {
+      var b = node && node.closest ? node.closest('button,[role="button"]') : null;
+      if (!b) return null;
+      var label = (b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '');
+      if (!/关于|About|Acerca|À propos|Über|О совместной|Sobre|について/i.test(label)) return null;
+      if (!/智能体团队协作|agent teamwork|エージェント連携|colaboración entre agentes|collaboration entre agents|Agentenzusammenarbeit|совместной работе агентов|colaboração entre agentes/i.test(label)) return null;
+      return b;
+    }
     document.addEventListener('click', function (ev) {
       try {
         var n = ev.target;
-        if (!n || !n.closest) return;
+        if (!n) return;
         if (tip && (n === tip || tip.contains(n))) return;
-        var anchor = n.closest('button,[role="button"]');
-        if (anchor && (anchor.getAttribute('role') === 'switch' || anchor.tagName === 'INPUT')) return;
-        var probe = anchor || n;
-        var rect = probe.getBoundingClientRect ? probe.getBoundingClientRect() : null;
-        if (!rect || !(rect.width > 0 && rect.width <= 52 && rect.height > 0 && rect.height <= 52)) return;
-        var box = probe.parentElement;
-        for (var up = 0; box && up < 4; up++, box = box.parentElement) {
-          if (/智能体团队|团队协作/.test(box.textContent || '')) {
-            show(anchor || probe);
-            return;
-          }
+        var anchor = teamInfoButton(n);
+        if (!anchor) {
+          // 点右侧栏 / 分栏 / 更多 / 诊断等任何非团队说明按钮：只关闭，不触发。
+          if (visible) hide();
+          return;
         }
+        var rect = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : null;
+        if (!rect || !(rect.width > 0 && rect.width <= 52 && rect.height > 0 && rect.height <= 52)) return;
+        show(anchor);
       } catch (e) { /* 旧 WebView 上任何 DOM 差异都不影响页面 */ }
     }, true);
   })();
