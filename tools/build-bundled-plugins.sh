@@ -16,7 +16,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${BUNDLED_OUT:-$ROOT/app/src/main/assets/bundled-plugins}"
 
 python3 - "$ROOT" "$OUT" <<'PY'
-import hashlib, json, os, sys, tarfile, time
+import gzip, hashlib, json, os, sys, tarfile, time
 root, out = sys.argv[1], sys.argv[2]
 specs = [
     ("dsh-android-market",    os.path.join(root, "market-plugin/dsh-android-market")),
@@ -54,29 +54,33 @@ for name, src in specs:
         sys.exit(f"❌ {name}: 包内缺 package.json / lib/index.js")
 
     # 固定 mtime，保证同内容重复打包 sha256 稳定
-    with tarfile.open(tgz_path, "w:gz", format=tarfile.PAX_FORMAT) as tf:
-        dirs_done = set()
-        for rel in files:
-            parts = rel.split("/")[:-1]
-            acc = ""
-            for part in parts:
-                acc = (acc + "/" + part) if acc else part
-                arc = "package/" + acc
-                if arc in dirs_done:
-                    continue
-                ti = tarfile.TarInfo(arc)
-                ti.type = tarfile.DIRTYPE
-                ti.mode = 0o755
-                ti.mtime = 1700000000
-                tf.addfile(ti)
-                dirs_done.add(arc)
-            full = os.path.join(src, rel)
-            ti = tarfile.TarInfo("package/" + rel)
-            ti.size = os.path.getsize(full)
-            ti.mode = 0o755 if rel.startswith("bin/") else 0o644
-            ti.mtime = 1700000000
-            with open(full, "rb") as fh:
-                tf.addfile(ti, fh)
+    # gzip 头默认写当前时间，会让同内容 tgz 每次 sha256 不同。
+    # mtime=0 + filename="" 让压缩头固定；tar 内每个 entry 也固定 mtime。
+    with open(tgz_path, "wb") as raw:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0, compresslevel=9) as gz:
+            with tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as tf:
+                dirs_done = set()
+                for rel in files:
+                    parts = rel.split("/")[:-1]
+                    acc = ""
+                    for part in parts:
+                        acc = (acc + "/" + part) if acc else part
+                        arc = "package/" + acc
+                        if arc in dirs_done:
+                            continue
+                        ti = tarfile.TarInfo(arc)
+                        ti.type = tarfile.DIRTYPE
+                        ti.mode = 0o755
+                        ti.mtime = 1700000000
+                        tf.addfile(ti)
+                        dirs_done.add(arc)
+                    full = os.path.join(src, rel)
+                    ti = tarfile.TarInfo("package/" + rel)
+                    ti.size = os.path.getsize(full)
+                    ti.mode = 0o755 if rel.startswith("bin/") else 0o644
+                    ti.mtime = 1700000000
+                    with open(full, "rb") as fh:
+                        tf.addfile(ti, fh)
 
     digest = hashlib.sha256(open(tgz_path, "rb").read()).hexdigest()
     entries.append({

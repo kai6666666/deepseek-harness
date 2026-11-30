@@ -791,9 +791,12 @@ APK：dsh-android-0.2.2-rc.5-arm64.apk · 161,698,900 B（release 变体，发�
 ## §10.31 随包插件（market / agnes / app-pet）
 
 ```text
+完整文档：docs/agents/bundled-plugins.md
 资产：app/src/main/assets/bundled-plugins/{manifest.json, *.tgz}（build-bundled-plugins.sh）
 安装：BundledPlugins.provision() → dsh plugin add file:<$DSH_HOME/bundled-plugins/*.tgz>
 状态：$DSH_HOME/bundled-plugins-state.json（initialized/installed/removed）
-规则：卸载不复活；用户版本不覆盖；首次失败不写 initialized
+规则：卸载不复活；用户版本不覆盖；失败不丢成功记录；pnpm rc0 后回读校验
+tgz：gzip mtime=0 / filename=""，CI 两次打包 cmp 断言可复现
+坑：HOME/DSH_HOME 等必须用 /data/data/<pkg>/files 别名，否则 ERR_PNPM_UNEXPECTED_STORE
 实测：全新 profile 三插件 rc=0；官方插件页可见；卸载 agnes 重启不复活
 ```

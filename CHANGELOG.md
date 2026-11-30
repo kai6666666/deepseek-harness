@@ -1,4 +1,19 @@
 # 更新日志
+## [0.2.2-rc.5] — 2026-11-30（vc147 代码审查修复）
+vc=147
+随包插件安装器的审查修复；versionName 仍为 0.2.2-rc.5。
+### 修复
+- 状态文件「有任何变化就落盘」：某个插件失败不再丢掉其他插件的成功记录；
+  `initialized` 只有全部成功才置 true，失败项下次启动继续重试。
+- 老用户 App 升级后新增的默认插件会安装（不再被 `initialized` 永久挡住）；
+  已有依赖但 node_modules 缺失时按随包版本修复。
+- `pnpm` 返回 0 后回读 package.json / node_modules，校验包名与版本，避免假成功。
+- manifest 条目校验（name/version/file/sha256、禁止路径穿越）；状态文件临时文件 + rename 原子写。
+- `cleanupLegacy` 移入 finally，provision 异常也会清理旧 overlay。
+### 打包
+- tgz 改用 `gzip mtime=0 / filename=""`，同内容两次打包 sha256 一致；CI 增加可复现断言。
+- `check-apk-assets.py` 改为按 manifest 动态校验三个 tgz 及 sha256，不再写死版本号。
+
 ## [0.2.2-rc.5] — 2026-11-30（同版本重发）
 vc=146（versionName 保持 rc.5，仅递增 versionCode）
 插件市场 / Agnes 多模态 / dsh-app-pet 三个随包插件改为**官方插件页管理**。

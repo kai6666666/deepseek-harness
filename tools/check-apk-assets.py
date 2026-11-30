@@ -5,7 +5,7 @@
 本仓库出过「zip 忘了打 / 名字写错 / 被 .gitignore 吞掉」的事故族（见 asset-stamps.md 的 b0fbb4b）。
 
 断言四组：
-  1. 31 项运行期资产都在 APK 里，且非空
+  1. 全部运行期资产都在 APK 里，且非空
   2. 「容器型」资产做深度断言：bootstrap 必须提供 node 的 soname、node-runtime 必须带 libcares
   3. AndroidManifest 存在，包名恰好 15 字符（Termux ELF 原地改写的硬约束）
   4. targetSdk ≥ 29 时：jniLibs 四件套齐备、且无 assets/runtime/proot-libs（exec 面只在 nativeLibraryDir）
@@ -19,7 +19,9 @@
 """
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 import os
 import re
 import subprocess
@@ -38,9 +40,6 @@ REQUIRED = [
     "mobile-ui.zip",
     "preset-razor.zip", "preset-skills.zip", "core-memory.zip",
     "bundled-plugins/manifest.json",
-    "bundled-plugins/dsh-android-market-1.0.0.tgz",
-    "bundled-plugins/dsh-agnes-multimodal-1.0.0.tgz",
-    "bundled-plugins/dsh-app-pet-1.0.3.tgz",
     "shell-tool.zip", "root-tool.zip", "bubble-tool.zip",
     "statusbar-tool.zip", "uiagent-tool.zip", "logs-tool.zip",
     "browser-tool.zip", "browser-pane.zip", "pet-bridge.zip",
@@ -126,6 +125,36 @@ def main() -> int:
             if z.getinfo(key).file_size <= 0:
                 errors.append(f"资产为空 {key}")
 
+        # 随包插件版本号会随插件升级变化，不能把文件名写死在 REQUIRED 里；
+        # 从 manifest 读出三个 tgz，并逐个校验 sha256 与 manifest 一致。
+        mkey = "assets/bundled-plugins/manifest.json"
+        if mkey in names:
+            try:
+                manifest = json.loads(z.read(mkey))
+            except Exception as e:
+                errors.append(f"bundled-plugins/manifest.json 不是合法 JSON: {e}")
+                manifest = {}
+            if not isinstance(manifest, dict):
+                errors.append("bundled-plugins/manifest.json 顶层必须是对象")
+                manifest = {}
+            for plugin in manifest.get("plugins", []):
+                fname = str(plugin.get("file") or "")
+                if not fname:
+                    errors.append("bundled-plugins/manifest.json 有条目缺 file")
+                    continue
+                key = f"assets/bundled-plugins/{fname}"
+                if key not in names:
+                    errors.append(f"缺少随包插件 {key}")
+                    continue
+                if z.getinfo(key).file_size <= 0:
+                    errors.append(f"随包插件为空 {key}")
+                    continue
+                digest = hashlib.sha256(z.read(key)).hexdigest()
+                want = str(plugin.get("sha256") or "").lower()
+                if digest != want:
+                    errors.append(f"{key} sha256 与 manifest 不一致")
+                else:
+                    print(f"bundled：{fname} sha256 OK")
         for lib in ("libproot.so", "libproot-loader.so", "libtalloc.so", "libandroid-shmem.so"):
             key = f"lib/{abi}/{lib}"
             if key not in names:

@@ -6629,8 +6629,8 @@ class EngineManager private constructor(private val context: Context) {
                     BundledPlugins.provision(context, dshHome, host)
                 } finally {
                     runCatching { host.stop() }
+                    BundledPlugins.cleanupLegacy(dshHome)
                 }
-                BundledPlugins.cleanupLegacy(dshHome)
             }.onFailure { Log.w(TAG, "随包插件安装失败（不阻断启动）: ${it.message}") }
             val wantsRescue = RescueBoot.tier().tier == RescueBoot.Tier.RESCUE
             if (wantsRescue && !rescueAvailable) {

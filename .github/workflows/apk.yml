@@ -158,6 +158,18 @@ jobs:
         run: bash tools/build-plugin-assets.sh
       - name: 打包随包插件 tgz（市场 / 多模态 / 桌宠）
         run: bash tools/build-bundled-plugins.sh
+      - name: 校验随包 tgz 可复现（同内容两次打包 sha256 必须一致）
+        run: |
+          set -e
+          T1=$(mktemp -d); T2=$(mktemp -d)
+          BUNDLED_OUT="$T1" bash tools/build-bundled-plugins.sh >/dev/null
+          sleep 2
+          BUNDLED_OUT="$T2" bash tools/build-bundled-plugins.sh >/dev/null
+          for f in "$T1"/*.tgz; do
+            b=$(basename "$f")
+            cmp -s "$f" "$T2/$b" || { echo "::error::$b 两次打包不一致"; exit 1; }
+            echo "OK reproducible $b $(sha256sum "$f" | cut -d' ' -f1)"
+          done
 
       - name: 校验 mobile-ui.zip 带单一入口补丁（__mpDrawerFixV5）
         run: |
