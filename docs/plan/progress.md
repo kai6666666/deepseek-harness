@@ -2663,3 +2663,8 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
   · 假按钮 aria=关于智能体团队协作 → 弹出，rect x=12,y=734,w=333,h=60；
   · 真实「打开右侧边栏」「分栏」→ 不弹；
   · 气泡打开 → pointerdown 右侧栏 → 关闭（after=false）。
+## §4.49 v0.2.2-rc.5 发布核验（vc149）
+- 源码：Release tag `v0.2.2-rc.5` → `42dde23`；raw 源码中的 `ui-fixes.js` 含 `teamInfoButton` 与 vc149 触发修复。
+- APK：Release 资产 `dsh-android-0.2.2-rc.5-arm64.apk`，173,185,797 B，sha256 `3bd91d16…f2a72f`；`SHA256SUMS.txt` 首行一致。
+- 真机：已装 versionCode=149 / versionName=0.2.2-rc.5；本地 APK 与 Release 资产同 sha256；引擎 health=401。
+- 结论：源码与 APK 均已更新到 vc149。
