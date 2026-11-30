@@ -2652,3 +2652,14 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
   ② 新气泡 `#mp-team-info-tip-v2` 主题自适应，锚定 i 按钮、视口夹取，支持点外部/×/Esc/滚动关闭；
   ③ 旧 `#mp-team-info-tip` 由 CSS 隐藏，避免双气泡。
 - 验证（vc148 真机）：style ver=2；深色 group bg=rgb(43,43,49)/border rgba(255,255,255,.16)，浅色 bg=rgb(238,240,243)/字 rgb(31,35,41)；假锚点 (40,120,32,32) 气泡 rect x=12,y=160，点 ×、外部 pointerdown 均关闭；旧气泡 display:none。
+## §4.48 团队提示气泡误触发修复（vc149）
+- 现象：点右侧栏/分栏等按钮也会弹出「智能体团队协作」提示。
+- 根因：上一版按「小控件 + 向上 4 层父容器文字含团队关键字」触发，右侧栏容器命中了页面里的团队文案。
+- 修复：只认说明按钮自身的 `aria-label/title`：
+  同时含「关于/About/Acerca…」与「智能体团队协作/agent teamwork…」才触发；
+  点任意非团队控件立即关闭；新增 popstate/hashchange/visibilitychange 关闭。
+- 验证（vc149 真机）：
+  · 假按钮 aria=更多操作（父容器含团队文字）→ 不弹；
+  · 假按钮 aria=关于智能体团队协作 → 弹出，rect x=12,y=734,w=333,h=60；
+  · 真实「打开右侧边栏」「分栏」→ 不弹；
+  · 气泡打开 → pointerdown 右侧栏 → 关闭（after=false）。
