@@ -2643,3 +2643,12 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
 - CI run 46329934043 success；真机 vc147 覆盖安装，引擎就绪；移走 `node_modules/dsh-android-market` 后重启，日志 `rc=0` + `verify dep=true name=dsh-android-market version=1.0.0`，目录恢复。
 - 文档：新增 `docs/agents/bundled-plugins.md`；handoff §10.31 指向该文档。
 - Release：`v0.2.2-rc.5` tag `412ccc9` 已覆盖，APK 173,182,805 B / sha256 `554dc5cc…`（versionCode 147）。
+## §4.47 插件页主题与团队提示气泡修复（vc148）
+- 现象①：插件页右上角「添加插件」双段按钮在浅色下是黑块；团队提示气泡永远黑底白字。
+- 现象②：气泡固定 bottom+safe+110，点外部/× 都无法关闭，只能等 5.2 秒自然消失，且会压住输入框。
+- 根因：气泡由 `mobile-ui/lib/client.js` 内联硬编码 `rgba(28,28,32,.96)` 且 `pointer-events:none`；右上角按钮走官方 primary token（浅色黑/深色白），mobile-ui 只改了 toolbar 布局没改配色。
+- 修复：`app/src/main/assets/ui-fixes.js` VERSION 2：
+  ① 双段按钮改为浅色 `#eef0f3` / 深色 `#2b2b31`，hover、分隔线、文字一起适配；
+  ② 新气泡 `#mp-team-info-tip-v2` 主题自适应，锚定 i 按钮、视口夹取，支持点外部/×/Esc/滚动关闭；
+  ③ 旧 `#mp-team-info-tip` 由 CSS 隐藏，避免双气泡。
+- 验证（vc148 真机）：style ver=2；深色 group bg=rgb(43,43,49)/border rgba(255,255,255,.16)，浅色 bg=rgb(238,240,243)/字 rgb(31,35,41)；假锚点 (40,120,32,32) 气泡 rect x=12,y=160，点 ×、外部 pointerdown 均关闭；旧气泡 display:none。
