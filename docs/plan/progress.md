@@ -2642,3 +2642,4 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
 - `cleanupLegacy` 移入 finally；tgz 用 gzip `mtime=0, filename=""`，CI 两次打包 `cmp` 断言可复现；`check-apk-assets.py` 按 manifest 动态校验 sha256。
 - CI run 46329934043 success；真机 vc147 覆盖安装，引擎就绪；移走 `node_modules/dsh-android-market` 后重启，日志 `rc=0` + `verify dep=true name=dsh-android-market version=1.0.0`，目录恢复。
 - 文档：新增 `docs/agents/bundled-plugins.md`；handoff §10.31 指向该文档。
+- Release：`v0.2.2-rc.5` tag `412ccc9` 已覆盖，APK 173,182,805 B / sha256 `554dc5cc…`（versionCode 147）。
