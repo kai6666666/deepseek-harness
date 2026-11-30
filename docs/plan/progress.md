@@ -2635,3 +2635,10 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
 - versionName 保持 `0.2.2-rc.5`，versionCode 145 → 146。
 - CI run 46294906087 出包；release `v0.2.2-rc.5` tag 指向 `36c34cc`，APK 与 SHA256SUMS 已覆盖上传。
 - 真机安装：versionName=0.2.2-rc.5 / versionCode=146，引擎就绪，三插件仍在 profile。
+## §4.46 随包插件审查修复（vc147）
+- 状态落盘改为「有变化即写」：一个插件失败不再丢掉其他插件的成功记录；`initialized` 记录本轮是否全成功。
+- 移除「initialized 后不装新默认插件」的限制；依赖存在但 node_modules 缺失时按随包版本修复。
+- pnpm rc0 后回读 dependencies / node_modules package.json 的 name+version，避免假成功；manifest 条目做字段与路径校验；状态用 tmp+rename 原子写。
+- `cleanupLegacy` 移入 finally；tgz 用 gzip `mtime=0, filename=""`，CI 两次打包 `cmp` 断言可复现；`check-apk-assets.py` 按 manifest 动态校验 sha256。
+- CI run 46329934043 success；真机 vc147 覆盖安装，引擎就绪；移走 `node_modules/dsh-android-market` 后重启，日志 `rc=0` + `verify dep=true name=dsh-android-market version=1.0.0`，目录恢复。
+- 文档：新增 `docs/agents/bundled-plugins.md`；handoff §10.31 指向该文档。
