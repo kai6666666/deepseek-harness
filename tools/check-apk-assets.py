@@ -46,6 +46,7 @@ REQUIRED = [
     # 开发环境脚本：由 EngineManager.ensureDevEnvScript() 落盘给插件宿主半调用
     "dsh-env.mjs",
     "check-devenv.mjs",
+    "ui-fixes.js",
 ]
 
 def required_for(abi: str) -> list[str]:
