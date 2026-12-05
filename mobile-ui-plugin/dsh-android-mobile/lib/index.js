@@ -1001,7 +1001,7 @@ if (!installMarketCache(safeGet('pluginMarket'))) {
 const PRESENT_TICKET_TTL_MS = 30000;
 const PRESENT_TICKET_MAX = 64;
 const presentTickets = new Map();
-const issuePresentTicket = (absolutePath, filename) => {
+const issuePresentTicket = (absolutePath, filename, action) => {
 	const now = Date.now();
 	for (const [k, v] of presentTickets) {
 		if (v.expiresAt <= now) presentTickets.delete(k);
@@ -1015,6 +1015,7 @@ const issuePresentTicket = (absolutePath, filename) => {
 	presentTickets.set(ticket, {
 		path: absolutePath,
 		filename: filename || path.basename(absolutePath) || 'dsh-file',
+		action: action === 'reveal' ? 'reveal' : 'open',
 		expiresAt: now + PRESENT_TICKET_TTL_MS,
 	});
 	return ticket;
@@ -1039,6 +1040,19 @@ ctx.effect(() => ctx.webServer.register({
 		if (!entry || entry.expiresAt <= Date.now()) {
 			res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
 			res.end('Ticket invalid or expired');
+			return;
+		}
+		if (entry.action === 'reveal') {
+			// 「显示文件位置」不需要内容：只回目录，让原生拉起文件管理器定位。
+			let isDir = false;
+			try {
+				isDir = (await stat(entry.path)).isDirectory();
+			} catch {
+				isDir = false;
+			}
+			const dir = isDir ? entry.path : path.dirname(entry.path);
+			res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+			res.end(JSON.stringify({ reveal: dir }));
 			return;
 		}
 		let st;
@@ -1083,6 +1097,55 @@ ctx.effect(() => ctx.webServer.register({
 		stream.pipe(res);
 	},
 }), 'dsh-android-mobile: present-file stream route');
+
+ctx.inject(['connection', 'workspaceFiles', 'sandboxPolicy'], (subCtx) => {
+	subCtx.connection.fetch.register({
+		path: '/api/dsh-android/open-path',
+		methods: ['POST'],
+		requestBody: 'buffered',
+		fetch: async (request) => {
+			let body;
+			try {
+				body = await request.json();
+			} catch {
+				return Response.json({ error: 'Invalid JSON' }, { status: 400 });
+			}
+			const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : '';
+			const relPath = typeof body?.path === 'string' ? body.path : '';
+			const action = body?.action === 'reveal' ? 'reveal' : 'open';
+			if (!sessionId || !relPath) {
+				return Response.json({ error: 'Missing sessionId/path' }, { status: 400 });
+			}
+			const scopes = [
+				{ sessionId, workspaceRoot: subCtx.sandboxPolicy.workspaceRoot },
+				{ sessionId },
+			];
+			let absolutePath;
+			let lastError;
+			for (const scope of scopes) {
+				try {
+					const got = await subCtx.workspaceFiles.stat(scope, relPath, request.signal);
+					if (got?.absolutePath) {
+						absolutePath = got.absolutePath;
+						break;
+					}
+				} catch (error) {
+					lastError = error;
+				}
+			}
+			if (!absolutePath) {
+				request.signal.throwIfAborted();
+				return Response.json(
+					{ error: String(lastError?.message ?? lastError ?? 'Path not found') },
+					{ status: 404 },
+				);
+			}
+			const filename = path.basename(absolutePath) || 'dsh-file';
+			const ticket = issuePresentTicket(absolutePath, filename, action);
+			return Response.json({ ticket, filename }, { headers: { 'cache-control': 'no-store' } });
+		},
+	});
+});
 
 ctx.inject(['connection', 'sessionQuery', 'workspaceFiles', 'sandboxPolicy'], (subCtx) => {
 	subCtx.connection.fetch.register({

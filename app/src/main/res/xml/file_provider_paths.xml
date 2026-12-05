@@ -1,6 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    shared_open : 交付文件落盘目录（cacheDir/shared-open/<uuid>/）
+    shared_sdcard: 工作区文件（用户自己的 /sdcard）
+
+    ⚠️ 为什么要 external-path：`content://com.android.externalstorage.documents` 的
+    `document/...` URI 需要调用方持有 MANAGE_DOCUMENTS 或拿到持久授权，
+    直接 startActivity 会被 ActivityTaskManager 拦下：
+      SecurityException: UID 10643 does not have permission to
+      content://com.android.externalstorage.documents/document/primary%3A...
+    自己 provider 给的 URI 才能靠 FLAG_GRANT_READ_URI_PERMISSION 放行。
+    `path="."` 只放开「本 App 能读到的外部存储范围」，不是给别的应用开洞：
+    URI 仍需要由本 App 显式授权才可读。
+-->
 <paths>
     <cache-path
         name="shared_open"
         path="shared-open/" />
+    <external-path
+        name="shared_sdcard"
+        path="." />
 </paths>

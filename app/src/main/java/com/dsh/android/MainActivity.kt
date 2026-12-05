@@ -1766,6 +1766,13 @@ class MainActivity : AppCompatActivity() {
                     if (code != HttpURLConnection.HTTP_OK) error("HTTP $code")
                     val finalName = parseContentDispositionFilename(conn.getHeaderField("Content-Disposition"))
                         ?: fallbackName
+                    // 服务端对 action=reveal 不回文件流，改回 JSON {"reveal":"<dir>"}。
+                    if (conn.contentType.orEmpty().startsWith("application/json")) {
+                        val text = conn.inputStream.bufferedReader().use { it.readText() }
+                        val dir = runCatching { JSONObject(text).optString("reveal") }.getOrDefault("")
+                        if (dir.isBlank()) error("服务端未给出目录")
+                        Triple("reveal", "", dir)
+                    } else {
                     val mime = guessMimeType(finalName, conn.contentType)
                     // 与落盘/拉流并行：先把该 MIME 的查看候选焐热（IO 线程）。
                     prefetchViewTargets(mime)
@@ -1778,6 +1785,7 @@ class MainActivity : AppCompatActivity() {
                         conn.inputStream.use { input -> outFile.outputStream().use { input.copyTo(it) } }
                         Triple(mode, finalName, outFile.absolutePath + "|" + mime)
                     }
+                    }
                 } finally {
                     conn.disconnect()
                 }
@@ -1785,7 +1793,9 @@ class MainActivity : AppCompatActivity() {
             withContext(Dispatchers.Main) {
                 result
                     .onSuccess { (kind, name, payload) ->
-                        if (kind == "saved") {
+                        if (kind == "reveal") {
+                            revealContainingFolder(File(payload))
+                        } else if (kind == "saved") {
                             Toast.makeText(this@MainActivity, "已保存 $name 到 $payload", Toast.LENGTH_LONG).show()
                         } else {
                             val sep = payload.lastIndexOf('|')
@@ -1978,16 +1988,15 @@ class MainActivity : AppCompatActivity() {
         Log.i(DshApplication.TAG, "原生打开信箱已启动: ${box.absolutePath}")
     }
 
-    /** `/sdcard` 与 `/storage/emulated/0` 都归一成 externalstorage documents 的 URI。 */
-    private fun externalStorageUri(absolute: String): Uri? {
-        val roots = listOf("/storage/emulated/0/", "/sdcard/")
-        val root = roots.firstOrNull { absolute.startsWith(it) } ?: return null
-        val rel = absolute.removePrefix(root)
-        if (rel.isEmpty()) return null
-        return Uri.parse(
-            "content://com.android.externalstorage.documents/document/" + Uri.encode("primary:" + rel),
+    /** 用本 App 的 FileProvider 生成一个能对外授权的 URI；路径超出 root 时返回 null。 */
+    private fun fileProviderUri(file: File): Uri? = runCatching {
+        FileProvider.getUriForFile(
+            this,
+            "${BuildConfig.APPLICATION_ID}.fileprovider",
+            file,
         )
-    }
+    }.getOrNull()
+
 
     private fun handleOpenCommand(path: String, action: String) {
         val file = File(path)
@@ -2005,13 +2014,17 @@ class MainActivity : AppCompatActivity() {
         }
         val mime = guessMimeType(file.name, null)
         prefetchViewTargets(mime)
-        // /sdcard 下的工作区文件走 documents URI：不需要 FileProvider，也不需要拉流。
-        val shared = externalStorageUri(file.absolutePath)
-        if (shared != null) {
-            launchUriIntent(shared, file.name, mime, false)
+        // ⚠️ 不能用 externalstorage.documents 的 document URI：它要求调用方持有
+        //   MANAGE_DOCUMENTS 或持久授权，直接 startActivity 会抛
+        //   SecurityException（实测：UID 10643 does not have permission to
+        //   content://com.android.externalstorage.documents/document/primary%3A...）。
+        //   改用本 App 的 FileProvider：授权由我们自己的 provider 签发。
+        val uri = fileProviderUri(file)
+        if (uri != null) {
+            launchUriIntent(uri, file.name, mime, false)
             return
         }
-        launchExternalFileIntent(file, file.name, mime, false)
+        Toast.makeText(this, "无法为该路径生成文件 URI：${file.absolutePath}", Toast.LENGTH_LONG).show()
     }
 
     /** 「在文件夹显示」：拉起系统文件管理器并定位到该目录。 */
@@ -2020,28 +2033,29 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "该文件没有所在目录", Toast.LENGTH_SHORT).show()
             return
         }
-        val uri = externalStorageUri(dir.absolutePath.trimEnd('/') + "/")
-        if (uri == null) {
-            Toast.makeText(this, "该目录在应用私有空间：${dir.absolutePath}", Toast.LENGTH_LONG).show()
-            return
-        }
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "vnd.android.document/directory")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        if (runCatching { startActivity(intent) }.isSuccess) {
-            Log.i(DshApplication.TAG, "定位目录: ${dir.absolutePath}")
-            return
-        }
-        // 部分 ROM 的文件管理器不认 documents 目录，退回到通用动作。
-        val fallback = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(Uri.parse("file://${dir.absolutePath}"), "resource/folder")
+        // ① 先试文件管理器的根。（document 级 URI 会被 MANAGE_DOCUMENTS 拦，
+        //   root 级在部分 ROM 上放行；成不成这里实测不作保证，成功就当命中）。
+        val rootUri = Uri.parse("content://com.android.externalstorage.documents/root/primary")
+        val rootIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(rootUri, "vnd.android.document/root")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        runCatching { startActivity(Intent.createChooser(fallback, "打开所在文件夹")) }
-            .onFailure {
-                Toast.makeText(this, "无法打开所在文件夹：${it.message}", Toast.LENGTH_LONG).show()
-            }
+        if (runCatching { startActivity(rootIntent) }.isSuccess) {
+            Log.i(DshApplication.TAG, "已打开文件管理器根，目标目录: ${dir.absolutePath}")
+            return
+        }
+        // ② 都不行就老实告诉用户路径，并把它复制到剪贴板。
+        val copied = runCatching {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("path", dir.absolutePath))
+            true
+        }.getOrDefault(false)
+        Toast.makeText(
+            this,
+            if (copied) "路径已复制：${dir.absolutePath}"
+            else "目录：${dir.absolutePath}",
+            Toast.LENGTH_LONG,
+        ).show()
     }
 
     /**
@@ -2902,6 +2916,7 @@ class MainActivity : AppCompatActivity() {
                 "save" -> "save"
                 "share" -> "share"
                 else -> "open"
+                "reveal" -> "reveal"
             }
             val fallbackName = sanitizeFileName(filename.ifBlank { "dsh-file" })
             handlePresentedFile(resolved, fallbackName, safeMode)

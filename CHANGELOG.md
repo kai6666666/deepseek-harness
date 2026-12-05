@@ -1,4 +1,33 @@
 # 更新日志
+## [0.2.2-rc.5] — 2026-12-05（vc152 修正工作区文件打不开 + 自建文件右键）
+vc=152
+
+### 修正
+- vc151 的 `handleOpenCommand` 用 `content://com.android.externalstorage.documents/document/...`
+  直接 `startActivity`，实测被系统拦下：
+  `SecurityException: UID 10643 does not have permission to ...（需 MANAGE_DOCUMENTS）`。
+  现在一律改用本 App 的 `FileProvider`，并在 `file_provider_paths.xml`
+  新增 `<external-path name="shared_sdcard" path="." />`，授权由自己的 provider 签。
+- `reveal` 不再碰 documents 目录 URI：先试 `documents/root/primary`，
+  不行就把目标目录复制到剪贴板并 Toast（手机上真没有定位目录的通用能力）。
+
+### 自建文件右键
+- `open-in-app` 那两项的可用性看 `paths.desktop`，而它只在页面加载时算一次
+  （`load(){ this.loading ??= this.run() }`）；引擎重启后页面一定先于
+  `sessionController` 被 wrap 加载，所以那两项永远灰。
+- 现在由 `dsh-android-mobile` 自己注册 `contextMenus`（target=file, order=150）：
+  「用手机应用打开」「显示文件位置」。
+  点击 → `POST /api/dsh-android/open-path`（owner 鉴权 + `workspaceFiles.stat`）
+  → ticket → `present-file` → 原生。
+- 同名且 `aria-disabled` 的上游项由 `mpHideGreyNativeItems()` 藏掉，不重名共存。
+
+### 原生
+- `present-file` 对 `action=reveal` 不回文件流，改回 JSON `{reveal:"<dir>"}`；
+  `handlePresentedFile` 先看 `contentType`，是 JSON 就走 `revealContainingFolder`，不落盘。
+
+### 版本
+- mobile-ui 1.1.0-205 → **1.1.0-206**（三处同源）。
+
 ## [0.2.2-rc.5] — 2026-12-05（vc151 打开提速 + 全盘直写 + open-in-app 接上原生）
 vc=151
 

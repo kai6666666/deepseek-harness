@@ -11891,6 +11891,125 @@ function mpDeliverablesFileActions(props) {
 	);
 }
 
+/**
+ * 工作区文件右键菜单：用手机应用打开 / 显示文件位置。
+ *
+ * 为什么不用 @deepseek-ai/dsh-client-ui-open-in-app 那两项：
+ * 它的可用性判据是 `paths.desktop`，而那个快照只在页面加载时算一次
+ * （`load(){ this.loading ??= this.run() }`）。引擎重启后页面必然**先于**
+ * sessionController 被 wrap 加载，于是 available 永远 false，那两项永远灰。
+ *
+ * 这里自己发一次 POST /api/dsh-android/open-path 换 ticket，再交给原生：
+ *   open   → /sdcard 走 FileProvider 授权后 ACTION_VIEW
+ *   reveal → present-file 回 JSON {reveal: dir}，原生拉起文件管理器
+ */
+function mpOpenPathNative(sessionId, path, action) {
+	var bridge = typeof window !== 'undefined' ? window.DSHAndroid : null;
+	if (!bridge || typeof bridge.openPresentedFile !== 'function') {
+		return Promise.resolve();
+	}
+	return fetch('/api/dsh-android/open-path', {
+		method: 'POST',
+		credentials: 'include',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ sessionId: String(sessionId), path: String(path), action: String(action) }),
+	})
+		.then(function (resp) {
+			if (!resp.ok) throw new Error('HTTP ' + resp.status);
+			return resp.json();
+		})
+		.then(function (data) {
+			if (!data || !data.ticket) throw new Error('missing ticket');
+			var rel = '/__dsh_android_mobile/present-file?ticket=' + encodeURIComponent(data.ticket);
+			bridge.openPresentedFile(rel, String(data.filename || 'dsh-file'), action === 'reveal' ? 'reveal' : 'open');
+		})
+		.catch(function (err) {
+			console.warn('[dsh-android-mobile] open-path 失败:', err && (err.message || err));
+		});
+}
+
+function mpInstallAndroidFileMenu(ctx) {
+	if (typeof window === 'undefined') return;
+	var bridge = window.DSHAndroid;
+	if (!bridge || typeof bridge.openPresentedFile !== 'function') return;
+	try {
+		ctx.inject(['contextMenus'], function (scope) {
+			scope.effect(function () {
+				return scope.contextMenus.register({
+					id: 'dsh-android-native-open',
+					target: 'file',
+					// open-in-app 用 order:100；这里排在它前面，用户先看到能用的那两项。
+					order: 150,
+					resolve: function (target) {
+						var sessionId = target && target.sessionId;
+						var path = target && target.path;
+						if (!sessionId || !path) return [];
+						return [
+							{
+								id: 'dsh-android-open',
+								label: '用手机应用打开',
+								icon: { key: 'open-in-app.application' },
+								run: function () { return mpOpenPathNative(sessionId, path, 'open'); },
+							},
+							{
+								id: 'dsh-android-reveal',
+								label: '显示文件位置',
+								icon: { key: 'open-in-app.reveal' },
+								run: function () { return mpOpenPathNative(sessionId, path, 'reveal'); },
+							},
+						];
+					},
+				}, 'dsh-android-mobile: 文件右键（原生打开）');
+			});
+		});
+	} catch (e) {
+		console.warn('[dsh-android-mobile] 注册文件右键失败:', e && (e.stack || e.message || e));
+	}
+}
+
+/**
+ * 把 open-in-app 那两个「灰着但名字一样」的项藏掉，避免和上面两项重名并存。
+ *
+ * 只处理 `aria-disabled="true"` 的节点：哪天上游真的能用了（不再是灰的），
+ * 这段就不会误伤它。
+ */
+function mpHideGreyNativeItems() {
+	if (typeof window === 'undefined' || window.__mpGreyHide) return;
+	window.__mpGreyHide = true;
+	var NAMES = [
+		'在文件夹显示', '显示文件位置',
+		'使用默认应用打开',
+		'Show in folder', 'Reveal in folder',
+		'Open in default application',
+	];
+	var sweep = function () {
+		var nodes;
+		try {
+			nodes = document.querySelectorAll('[role="menuitem"],[role="option"]');
+		} catch (e) {
+			return;
+		}
+		for (var i = 0; i < nodes.length; i++) {
+			var el = nodes[i];
+			if (el.dataset && el.dataset.mpGreyHidden) continue;
+			var text = (el.textContent || '').trim();
+			if (NAMES.indexOf(text) < 0) continue;
+			var grey = el.getAttribute('aria-disabled') === 'true'
+				|| el.hasAttribute('disabled')
+				|| el.classList.contains('disabled');
+			if (!grey) continue;
+			el.style.setProperty('display', 'none', 'important');
+			if (el.dataset) el.dataset.mpGreyHidden = '1';
+		}
+	};
+	try {
+		new MutationObserver(sweep).observe(document.documentElement, { childList: true, subtree: true });
+	} catch (e) { /* 老内核：退化成定时清扫 */ }
+	sweep();
+	setInterval(sweep, 600);
+}
+
+
 function mpRegisterDeliverablesActions(ctx) {
 	if (mpPrivReact === null) {
 		try { mpPrivReact = require("react"); } catch (e) { mpPrivReact = null; }
@@ -12294,6 +12413,8 @@ if (!window.__mpHeaderMenuTimer) {
 			   菜单由官方渲染；官方按宽度裁 tab 的问题由「tabs 容器保持 360px 宽」解决。 */
 			mpRegisterViewsMore(ctx);
 			mpRegisterDeliverablesActions(ctx);
+			mpInstallAndroidFileMenu(ctx);
+			mpHideGreyNativeItems();
 			mpInstallPendingTrust();   /* 修复 51：越早越好 */
 			mpWatchSessions(ctx);       /* 修复 51：等服务就绪 */
 			injectStyles();
