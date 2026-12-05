@@ -3029,7 +3029,9 @@ class MainActivity : AppCompatActivity() {
         private fun startCreateDocument(name: String, mime: String) {
             val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
-                type = mime
+                // ⚠️ 不能用 `type = mime`：Java 的 setType 返回 Intent，不是 void，
+                //    Kotlin 不会把它合成属性，只能调方法。
+                setType(mime)
                 putExtra(Intent.EXTRA_TITLE, name)
             }
             runCatching { saveAsLauncher.launch(intent) }.onFailure { t ->
