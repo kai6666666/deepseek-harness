@@ -1,4 +1,36 @@
 # 更新日志
+## [0.2.2-rc.5] — 2026-12-05（vc151 打开提速 + 全盘直写 + open-in-app 接上原生）
+vc=151
+
+### 打开提速
+- 道交付文件时在 IO 线程预热 `queryIntentActivities`（MIME → 候选缓存），
+  点「打开」时系统已有解析与图标缓存；
+- 候选唯一时直接对该 component `startActivity`，完全跳过
+  `com.android.intentresolver` 进程冷启动；
+- 意图补 `clipData`（省一次类型推断）与 `EXTRA_EXCLUDE_COMPONENTS`。
+
+### 存储
+- 新增 `hasFullStorageAccess()`：API 30+ 看 `Environment.isExternalStorageManager()`，
+  不再用 targetSdk 35 下恒为拒绝的 `WRITE_EXTERNAL_STORAGE`；
+- 已授予「所有文件访问」时 `save` 直写公共 `Download/DSH/`，
+  不再绕 `MediaStore` 的两次跨进程往返；
+- 修 `downloadTargetDir()`：旧判据会让已授权设备仍落在
+  `Android/data/.../files/Download`（文件管理器看不见）。
+
+### open-in-app 接上原生
+- 宿主半运行时包装 `sessionController` 的三个方法（不改官方源码）：
+  `workspaceDesktop` → `available=true / fileManager='filemanager'`；
+  `workspacePathApplications` → 一个「手机应用」条目；
+  `openWorkspacePath` → 写 `$DSH_HOME/open-cmd.json`。
+- 新增原生信箱：`MainActivity.startOpenCommandMailbox()` 每 700 ms 轮询消费，
+  走 `content://com.android.externalstorage.documents`（`/sdcard`）或 `FileProvider`（私有目录）；
+  `action=reveal` 拉起文件管理器定位目录。
+- 交付卡片在 `available=true` 时只补「保存」按钮，避免与上游的
+  「用手机应用打开」并排。
+
+### 版本
+- mobile-ui 1.1.0-204 → **1.1.0-205**（三处同源）。
+
 ## [0.2.2-rc.5] — 2026-12-05（vc150 交付文件用手机 App 打开 / 分享 / 保存）
 vc=150
 Android 上不再只能干看「此主机没有可用的桌面」，交付文件与改动文件可以直接交给手机里的本地 App。

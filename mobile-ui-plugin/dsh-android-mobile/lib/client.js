@@ -11826,6 +11826,9 @@ function mpDeliverablesFileActions(props) {
 	var statePair = useState(false);
 	var busy = statePair[0];
 	var setBusy = statePair[1];
+	// available === true 表示宿主半已把 open-in-app 接上（用手机应用打开），
+	// 它自己会渲染主按钮 —— 这里只补「保存」，避免两个「打开」并排。
+	var hasUpstreamOpen = props && props.available === true;
 
 	var runMode = function (mode, ev) {
 		if (ev && ev.stopPropagation) ev.stopPropagation();
@@ -11873,7 +11876,7 @@ function mpDeliverablesFileActions(props) {
 		className: "mp-deliv-actions",
 		onClick: function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); },
 	},
-		h("button", {
+		hasUpstreamOpen ? null : h("button", {
 			type: "button",
 			className: "mp-deliv-btn",
 			disabled: busy,

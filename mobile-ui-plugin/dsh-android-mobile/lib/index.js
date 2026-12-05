@@ -800,6 +800,91 @@ ctx.effect(() => {
  */
 const safeGet = (name) => { try { return ctx.get(name); } catch { return undefined; } };
 
+// ── 工作区文件「用手机应用打开」：把 sessionController 接到 Android 原生 ──
+//
+// 为什么要在这儿动手：`present.host` 与 `open-in-app` 的可用性全看
+// `sessionController.workspaceDesktop().available`，而它在 Linux 上由
+// `canOpenNativePath()` 决定 —— Android 既没有 DISPLAY 也没有 xdg-open，
+// 于是恒为 false，菜单里「在文件夹显示 / 使用默认应用打开」永远是灰的。
+//
+// 这里在**运行时替换三个方法**（不改官方源码，与 pluginInventory.list /
+// pluginMarket.search 的包装手法一致）：
+//   ① workspaceDesktop        → available=true, fileManager='filemanager'
+//   ② workspacePathApplications → 给一个「手机应用」条目，主按钮文案才自然
+//   ③ openWorkspacePath       → 写 $DSH_HOME/open-cmd.json，由 Kotlin 侧轮询执行
+const OPEN_CMD_FILE = path.join(
+	process.env.DSH_HOME || path.join(process.env.HOME || '', '.dsh'),
+	'open-cmd.json',
+);
+
+/** 原子写一条打开请求（tmp + rename），Kotlin 侧 700 ms 轮询消费。 */
+async function writeOpenCommand(targetPath, action) {
+	const fs = await import('node:fs/promises');
+	await fs.mkdir(path.dirname(OPEN_CMD_FILE), { recursive: true });
+	const tmp = OPEN_CMD_FILE + '.tmp';
+	await fs.writeFile(
+		tmp,
+		JSON.stringify({ path: targetPath, action: action || 'open', at: Date.now() }),
+	);
+	await fs.rename(tmp, OPEN_CMD_FILE);
+}
+
+/** 把 sessionController 接到 Android；成功返回 true（用于停止重试）。 */
+function patchSessionController(sc) {
+	if (!sc || sc.__dshAndroidPatched === true) return false;
+
+	const origDesktop = typeof sc.workspaceDesktop === 'function' ? sc.workspaceDesktop.bind(sc) : null;
+	sc.workspaceDesktop = function () {
+		let base;
+		try {
+			base = origDesktop ? origDesktop() : { name: 'android', fileManager: null };
+		} catch {
+			base = { name: 'android', fileManager: null };
+		}
+		return {
+			...base,
+			available: true,
+			fileManager: (base && base.fileManager) || 'filemanager',
+		};
+	};
+
+	if (typeof sc.workspacePathApplications === 'function') {
+		sc.workspacePathApplications = async function () {
+			// icon 必须是 null 或 data:image/(png|svg+xml);base64 —— 上游会校验。
+			return [{ id: 'dsh-android-native', name: '手机应用', default: true, icon: null }];
+		};
+	}
+
+	const origOpen = typeof sc.openWorkspacePath === 'function' ? sc.openWorkspacePath.bind(sc) : null;
+	sc.openWorkspacePath = async function (request, signal) {
+		const target = String(request?.path || '');
+		const action = String(request?.action || 'open');
+		if (!target) return origOpen ? origOpen(request, signal) : undefined;
+		try {
+			await writeOpenCommand(target, action);
+			return { ok: true };
+		} catch (error) {
+			ctx.logger?.warn?.(`[dsh-android-mobile] 写 open-cmd 失败: ${error?.message ?? error}`);
+			return origOpen ? origOpen(request, signal) : undefined;
+		}
+	};
+
+	sc.__dshAndroidPatched = true;
+	console.warn('[dsh-android-mobile] sessionController 已接到 Android 原生打开');
+	return true;
+}
+
+if (!patchSessionController(safeGet('sessionController'))) {
+	const timer = setInterval(() => {
+		try {
+			if (patchSessionController(safeGet('sessionController'))) clearInterval(timer);
+		} catch {
+			clearInterval(timer);
+		}
+	}, 500);
+	setTimeout(() => clearInterval(timer), 60000);
+}
+
 // ── 内置插件清单：去抖 + 快照缓存 ────────────────────────────────
 //
 // `pluginInventory.list()`（@deepseek-ai/dsh-host-plugin-inventory）每次调用都

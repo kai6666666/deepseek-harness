@@ -20,6 +20,9 @@ import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.content.ContentValues
+import android.content.ClipData
+import android.content.ComponentName
+import android.content.pm.ResolveInfo
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
@@ -62,6 +65,8 @@ import com.dsh.android.web.WebHostCallbacks
 import com.dsh.android.web.createWebHost
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -819,6 +824,7 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        startOpenCommandMailbox()
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         // ── 诊断钩子：不点屏也能验证「运行时增量」链路 ──────────────────
@@ -1634,10 +1640,24 @@ class MainActivity : AppCompatActivity() {
      * 用户拒绝权限时退回 app 自己的外部目录 —— 那条路**不需要任何权限**，
      * 功能不至于整个不可用（与 `ensureStorageAccess()` 的取舍一致）。
      */
+    /**
+     * 是否真的能写公共外部存储。
+     *
+     * ⚠️ targetSdk 35 之后 `WRITE_EXTERNAL_STORAGE` 在 Android 11+ **恒为拒绝**，
+     *   拿它当判据会让「用户已授予『所有文件访问』」的机器也走 app 私有目录
+     *   （`/Android/data/.../files/Download`，文件管理器看不见）。真正的判据是
+     *   `Environment.isExternalStorageManager()`；API 30 以下才退回旧权限。
+     */
+    private fun hasFullStorageAccess(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { Environment.isExternalStorageManager() }.getOrDefault(false)
+        } else {
+            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+                PackageManager.PERMISSION_GRANTED
+        }
+
     private fun downloadTargetDir(): File {
-        val granted = checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
-            PackageManager.PERMISSION_GRANTED
-        if (granted) {
+        if (hasFullStorageAccess()) {
             @Suppress("DEPRECATION")
             val publicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
             if (publicDir != null && (publicDir.isDirectory || publicDir.mkdirs())) return publicDir
@@ -1747,6 +1767,8 @@ class MainActivity : AppCompatActivity() {
                     val finalName = parseContentDispositionFilename(conn.getHeaderField("Content-Disposition"))
                         ?: fallbackName
                     val mime = guessMimeType(finalName, conn.contentType)
+                    // 与落盘/拉流并行：先把该 MIME 的查看候选焐热（IO 线程）。
+                    prefetchViewTargets(mime)
                     if (mode == "save") {
                         val savedPath = savePresentedToDownloads(finalName, mime, conn.inputStream)
                         Triple("saved", finalName, savedPath)
@@ -1781,7 +1803,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun savePresentedToDownloads(fileName: String, mime: String, input: java.io.InputStream): String {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        // 已授予「所有文件访问」时直写公共目录：少两次 MediaProvider 往返，
+        // 文件管理器立刻能看到（不必等媒体扫描）。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !hasFullStorageAccess()) {
             return savePresentedViaMediaStore(fileName, mime, input)
         }
         val dir = File(downloadTargetDir(), "DSH").apply { mkdirs() }
@@ -1820,23 +1844,84 @@ class MainActivity : AppCompatActivity() {
         return file.absolutePath
     }
 
+    /**
+     * 「打开」候选预热缓存：MIME → `queryIntentActivities` 结果。
+     *
+     * 为什么需要它：`Intent.createChooser` 在 Android 10+ 由独立的
+     * `com.android.intentresolver` 进程绘制，**首次**要冷启动那个进程并加载全部
+     * 候选图标（`text/plain` 的声明者常有十几个）。在拉流阶段（IO 线程）先把
+     * `PackageManager` 的解析与图标解码焐热，点「打开」时能少等一截。
+     *
+     * 只在 IO 线程写，主线程只读，所以用并发 Map。
+     */
+    private val viewTargetCache = java.util.concurrent.ConcurrentHashMap<String, List<ResolveInfo>>()
+
+    /** IO 线程调用：把某个 MIME 的查看候选算一次，顺带焐热图标缓存。 */
+    private fun prefetchViewTargets(mime: String) {
+        if (mime.isBlank() || mime == "*/*") return
+        runCatching {
+            val probe = Intent(Intent.ACTION_VIEW).apply { type = mime }
+            val list = packageManager.queryIntentActivities(probe, 0)
+            viewTargetCache[mime] = list
+            Log.i(DshApplication.TAG, "预热查看候选: $mime → ${list.size} 个")
+        }.onFailure { Log.w(DshApplication.TAG, "预热查看候选失败: $mime", it) }
+    }
+
     private fun launchExternalFileIntent(file: File, fileName: String, mime: String, shareOnly: Boolean) {
         val uri = FileProvider.getUriForFile(this, "${BuildConfig.APPLICATION_ID}.fileprovider", file)
-        val intent = if (shareOnly) {
-            Intent(Intent.ACTION_SEND).apply {
+        launchUriIntent(uri, fileName, mime, shareOnly)
+    }
+
+    /**
+     * 给定一个 `content://` URI，走「预热缓存 + 唯一候选直开 + 多候选选择器」。
+     *
+     * 两条来路共用它：交付文件（FileProvider → cacheDir）与
+     * 工作区文件（externalstorage documents → /sdcard）。
+     */
+    private fun launchUriIntent(uri: Uri, fileName: String, mime: String, shareOnly: Boolean) {
+        if (shareOnly) {
+            val share = Intent(Intent.ACTION_SEND).apply {
                 type = mime
                 putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newRawUri(fileName, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-        } else {
-            Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, mime)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            runCatching { startActivity(Intent.createChooser(share, "分享 $fileName")) }
+                .onFailure {
+                    Log.w(DshApplication.TAG, "分享失败: $fileName", it)
+                    Toast.makeText(this, "无法分享文件：${it.message}", Toast.LENGTH_LONG).show()
+                }
+            return
+        }
+
+        // clipData 一并给上：省掉 chooser 的一次类型推断，也让部分 ROM 正确传递授权。
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mime)
+            clipData = ClipData.newRawUri(fileName, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+
+        // 只有唯一候选时直接对它 startActivity —— 完全跳过 IntentResolver 进程。
+        val only = viewTargetCache[mime]?.takeIf { it.size == 1 }?.firstOrNull()
+        if (only != null) {
+            val direct = Intent(intent).apply {
+                component = ComponentName(only.activityInfo.packageName, only.activityInfo.name)
+            }
+            if (runCatching { startActivity(direct) }.isSuccess) {
+                Log.i(
+                    DshApplication.TAG,
+                    "直开 $fileName → ${only.activityInfo.packageName}/${only.activityInfo.name}",
+                )
+                return
             }
         }
-        val title = if (shareOnly) "分享 $fileName" else "打开 $fileName"
+
+        // 本 App 没有声明 ACTION_VIEW，不会出现在自己的候选里，所以不必再排除。
+        val chooser = Intent.createChooser(intent, "打开 $fileName").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
         runCatching {
-            startActivity(Intent.createChooser(intent, title))
+            startActivity(chooser)
         }.onFailure { e ->
             if (!shareOnly && e is ActivityNotFoundException) {
                 val fallback = Intent(Intent.ACTION_SEND).apply {
@@ -1853,6 +1938,110 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "无法打开文件：${e.message}", Toast.LENGTH_LONG).show()
             }
         }
+    }
+
+    // ══ 工作区文件「用手机应用打开」（open-in-app 的原生落地）════════════
+    //
+    // 浏览器侧点「用手机应用打开 / 显示文件位置」时，服务端已把请求写进
+    // `$DSH_HOME/open-cmd.json`（见 dsh-android-mobile 宿主半的
+    // patchSessionController）。这里轮询消费它，转成 Android 的 Intent。
+    private var openCommandJob: kotlinx.coroutines.Job? = null
+
+    private fun startOpenCommandMailbox() {
+        if (openCommandJob != null) return
+        val box = File(filesDir, "home/.dsh/open-cmd.json")
+        openCommandJob = lifecycleScope.launch(Dispatchers.IO) {
+            var lastAt = 0L
+            while (isActive) {
+                try {
+                    if (box.isFile) {
+                        val at = box.lastModified()
+                        if (at != lastAt) {
+                            lastAt = at
+                            val text = runCatching { box.readText() }.getOrNull()
+                            box.delete()
+                            val obj = text?.let { runCatching { JSONObject(it) }.getOrNull() }
+                            val path = obj?.optString("path").orEmpty()
+                            val action = obj?.optString("action").orEmpty().ifBlank { "open" }
+                            if (path.isNotEmpty()) {
+                                Log.i(DshApplication.TAG, "收到原生打开请求: action=$action path=$path")
+                                withContext(Dispatchers.Main) { handleOpenCommand(path, action) }
+                            }
+                        }
+                    }
+                } catch (t: Throwable) {
+                    Log.w(DshApplication.TAG, "处理原生打开请求失败", t)
+                }
+                delay(700)
+            }
+        }
+        Log.i(DshApplication.TAG, "原生打开信箱已启动: ${box.absolutePath}")
+    }
+
+    /** `/sdcard` 与 `/storage/emulated/0` 都归一成 externalstorage documents 的 URI。 */
+    private fun externalStorageUri(absolute: String): Uri? {
+        val roots = listOf("/storage/emulated/0/", "/sdcard/")
+        val root = roots.firstOrNull { absolute.startsWith(it) } ?: return null
+        val rel = absolute.removePrefix(root)
+        if (rel.isEmpty()) return null
+        return Uri.parse(
+            "content://com.android.externalstorage.documents/document/" + Uri.encode("primary:" + rel),
+        )
+    }
+
+    private fun handleOpenCommand(path: String, action: String) {
+        val file = File(path)
+        if (!file.exists()) {
+            Toast.makeText(this, "文件不存在：$path", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (action == "reveal") {
+            revealContainingFolder(if (file.isDirectory) file else file.parentFile)
+            return
+        }
+        if (file.isDirectory) {
+            revealContainingFolder(file)
+            return
+        }
+        val mime = guessMimeType(file.name, null)
+        prefetchViewTargets(mime)
+        // /sdcard 下的工作区文件走 documents URI：不需要 FileProvider，也不需要拉流。
+        val shared = externalStorageUri(file.absolutePath)
+        if (shared != null) {
+            launchUriIntent(shared, file.name, mime, false)
+            return
+        }
+        launchExternalFileIntent(file, file.name, mime, false)
+    }
+
+    /** 「在文件夹显示」：拉起系统文件管理器并定位到该目录。 */
+    private fun revealContainingFolder(dir: File?) {
+        if (dir == null) {
+            Toast.makeText(this, "该文件没有所在目录", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val uri = externalStorageUri(dir.absolutePath.trimEnd('/') + "/")
+        if (uri == null) {
+            Toast.makeText(this, "该目录在应用私有空间：${dir.absolutePath}", Toast.LENGTH_LONG).show()
+            return
+        }
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "vnd.android.document/directory")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (runCatching { startActivity(intent) }.isSuccess) {
+            Log.i(DshApplication.TAG, "定位目录: ${dir.absolutePath}")
+            return
+        }
+        // 部分 ROM 的文件管理器不认 documents 目录，退回到通用动作。
+        val fallback = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(Uri.parse("file://${dir.absolutePath}"), "resource/folder")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { startActivity(Intent.createChooser(fallback, "打开所在文件夹")) }
+            .onFailure {
+                Toast.makeText(this, "无法打开所在文件夹：${it.message}", Toast.LENGTH_LONG).show()
+            }
     }
 
     /**
