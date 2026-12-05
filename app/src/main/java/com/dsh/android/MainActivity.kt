@@ -1782,27 +1782,38 @@ class MainActivity : AppCompatActivity() {
 
     private fun savePresentedToDownloads(fileName: String, mime: String, input: java.io.InputStream): String {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val values = ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-                put(MediaStore.Downloads.MIME_TYPE, if (mime == "*/*") "application/octet-stream" else mime)
-                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/DSH")
-                put(MediaStore.Downloads.IS_PENDING, 1)
-            }
-            val resolver = contentResolver
-            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-            if (uri != null) {
-                try {
-                    resolver.openOutputStream(uri)?.use { out -> input.copyTo(out) }
-                        ?: error("无法打开 MediaStore 输出流")
-                    val done = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
-                    resolver.update(uri, done, null, null)
-                    return "Download/DSH/$fileName"
-                } catch (t: Throwable) {
-                    runCatching { resolver.delete(uri, null, null) }
-                    throw t
-                }
+            return savePresentedViaMediaStore(fileName, mime, input)
+        }
+        val dir = File(downloadTargetDir(), "DSH").apply { mkdirs() }
+        val file = uniqueFile(dir, fileName)
+        input.use { src -> file.outputStream().use { src.copyTo(it) } }
+        return file.absolutePath
+    }
+
+    /** Android 10+：写公共 Download/DSH，不需要存储权限，系统文件管理器直接可见。 */
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
+    private fun savePresentedViaMediaStore(fileName: String, mime: String, input: java.io.InputStream): String {
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+            put(MediaStore.Downloads.MIME_TYPE, if (mime == "*/*") "application/octet-stream" else mime)
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/DSH")
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val resolver = contentResolver
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        if (uri != null) {
+            try {
+                resolver.openOutputStream(uri)?.use { out -> input.copyTo(out) }
+                    ?: error("无法打开 MediaStore 输出流")
+                val done = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+                resolver.update(uri, done, null, null)
+                return "Download/DSH/$fileName"
+            } catch (t: Throwable) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw t
             }
         }
+        // MediaStore 不可用时退回归一化的公共/外部下载目录。
         val dir = File(downloadTargetDir(), "DSH").apply { mkdirs() }
         val file = uniqueFile(dir, fileName)
         input.use { src -> file.outputStream().use { src.copyTo(it) } }
@@ -2693,7 +2704,7 @@ class MainActivity : AppCompatActivity() {
 
         override fun externalOpenState(): String = JSONObject()
             .put("supported", true)
-            .put("modes", org.json.JSONArray(listOf("open", "save", "share")))
+            .put("modes", org.json.JSONArray().put("open").put("save").put("share"))
             .toString()
 
         override fun openPresentedFile(relativeUrl: String, filename: String, mode: String): Boolean {
