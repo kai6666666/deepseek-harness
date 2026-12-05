@@ -76,6 +76,44 @@ window.__ModuleLoader__.load({
   box-shadow: none !important;
 }
 
+/* vc157（E）：tabs 行宽度兜底
+   上游按 floor((行宽-48)/120) 算能露几个 tab；这行被我们推到屏幕外后用内容宽 360px
+   → 只能露 2 个，第三个（轨迹/上下文…）被挤进 moreTabs 且那个⋯也跟着飞走。
+   把这一行的宽度强制撑到 720px（(720-48)/120=5）→ 有几个视图就露几个。 */
+[data-mobile] div:has(> [data-conversation-tabs]) {
+  width: 720px !important;
+  min-width: 720px !important;
+}
+
+/* 1b. 隐藏「此主机没有可用的桌面…」提示（span），保留 host===error 的重试条（div） */
+[data-mobile] span.nyYjTG_hostStatus {
+  display: none !important;
+}
+.mp-deliv-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mp-deliv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,0.28));
+  background: var(--dsw-alias-bg-layer-2, rgba(128,128,128,0.08));
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mp-deliv-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
 /* 2. 消息操作栏：隐藏点赞/有问题反馈按钮（保留 复制/分支/时间/用时） */
 [data-mobile] button[aria-label="好的回答"],
 [data-mobile] button[aria-label="有问题的回答"] {
@@ -11785,6 +11823,241 @@ function mpViewsMoreActions(props) {
 	return h("div", { className: "mp-views-menu-list" }, rows);
 }
 
+function mpDeliverablesFileActions(props) {
+	var R = mpPrivReact;
+	if (!R) return null;
+	var h = R.createElement;
+	var useState = R.useState;
+	var bridge = typeof window !== "undefined" ? window.DSHAndroid : null;
+	if (!bridge || typeof bridge.openPresentedFile !== "function") return null;
+	var actionUrl = props && props.actionUrl;
+	if (!actionUrl || typeof actionUrl !== "string") return null;
+	var statePair = useState(false);
+	var busy = statePair[0];
+	var setBusy = statePair[1];
+	// available === true 表示宿主半已把 open-in-app 接上（用手机应用打开），
+	// 它自己会渲染主按钮 —— 这里只补「保存」，避免两个「打开」并排。
+	var hasUpstreamOpen = props && props.available === true;
+
+	var runMode = function (mode, ev) {
+		if (ev && ev.stopPropagation) ev.stopPropagation();
+		if (ev && ev.preventDefault) ev.preventDefault();
+		if (busy) return;
+		var parsed;
+		try {
+			var u = new URL(actionUrl, location.href);
+			var pathname = u.pathname || "";
+			var kind = pathname.indexOf("changes.open") >= 0 ? "changes"
+				: pathname.indexOf("present.open") >= 0 ? "present" : "";
+			var sessionId = u.searchParams.get("sessionId") || "";
+			var seq = Number(u.searchParams.get("seq"));
+			var index = Number(u.searchParams.get("index"));
+			if (!kind || !sessionId || !isFinite(seq) || !isFinite(index)) return;
+			parsed = { kind: kind, sessionId: sessionId, seq: seq, index: index };
+		} catch (e) {
+			return;
+		}
+		setBusy(true);
+		fetch("/api/dsh-android/present-ticket", {
+			method: "POST",
+			credentials: "include",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify(parsed),
+		})
+			.then(function (resp) {
+				if (!resp.ok) throw new Error("HTTP " + resp.status);
+				return resp.json();
+			})
+			.then(function (data) {
+				if (!data || !data.ticket) throw new Error("missing ticket");
+				var rel = "/__dsh_android_mobile/present-file?ticket=" + encodeURIComponent(data.ticket);
+				bridge.openPresentedFile(rel, String(data.filename || "dsh-file"), mode);
+			})
+			.catch(function (err) {
+				console.warn("[dsh-android-mobile] openPresentedFile failed:", err && (err.message || err));
+			})
+			.finally(function () {
+				setBusy(false);
+			});
+	};
+
+	return h("span", {
+		className: "mp-deliv-actions",
+		onClick: function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); },
+	},
+		hasUpstreamOpen ? null : h("button", {
+			type: "button",
+			className: "mp-deliv-btn",
+			disabled: busy,
+			onClick: function (ev) { runMode("open", ev); },
+		}, "打开"),
+		h("button", {
+			type: "button",
+			className: "mp-deliv-btn",
+			disabled: busy,
+			onClick: function (ev) { runMode("save", ev); },
+		}, "保存")
+	);
+}
+
+/**
+ * 工作区文件右键菜单：用手机应用打开 / 显示文件位置。
+ *
+ * 为什么不用 @deepseek-ai/dsh-client-ui-open-in-app 那两项：
+ * 它的可用性判据是 `paths.desktop`，而那个快照只在页面加载时算一次
+ * （`load(){ this.loading ??= this.run() }`）。引擎重启后页面必然**先于**
+ * sessionController 被 wrap 加载，于是 available 永远 false，那两项永远灰。
+ *
+ * 这里自己发一次 POST /api/dsh-android/open-path 换 ticket，再交给原生：
+ *   open   → /sdcard 走 FileProvider 授权后 ACTION_VIEW
+ *   reveal → present-file 回 JSON {reveal: dir}，原生拉起文件管理器
+ */
+function mpOpenPathNative(sessionId, path, action) {
+	var bridge = typeof window !== 'undefined' ? window.DSHAndroid : null;
+	if (!bridge || typeof bridge.openPresentedFile !== 'function') {
+		return Promise.resolve();
+	}
+	return fetch('/api/dsh-android/open-path', {
+		method: 'POST',
+		credentials: 'include',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ sessionId: String(sessionId), path: String(path), action: String(action) }),
+	})
+		.then(function (resp) {
+			if (!resp.ok) throw new Error('HTTP ' + resp.status);
+			return resp.json();
+		})
+		.then(function (data) {
+			if (!data || !data.ticket) throw new Error('missing ticket');
+			var rel = '/__dsh_android_mobile/present-file?ticket=' + encodeURIComponent(data.ticket);
+			var mode = action === 'reveal' ? 'reveal' : action === 'save' ? 'save' : 'open';
+			bridge.openPresentedFile(rel, String(data.filename || 'dsh-file'), mode);
+		})
+		.catch(function (err) {
+			console.warn('[dsh-android-mobile] open-path 失败:', err && (err.message || err));
+		});
+}
+
+function mpInstallAndroidFileMenu(ctx) {
+	if (typeof window === 'undefined') return;
+	var bridge = window.DSHAndroid;
+	if (!bridge || typeof bridge.openPresentedFile !== 'function') return;
+	try {
+		ctx.inject(['contextMenus', 'remote.workspaceFiles'], function (scope) {
+			scope.effect(function () {
+				return scope.contextMenus.register({
+					id: 'dsh-android-native-open',
+					target: 'file',
+					// open-in-app 用 order:100；这里排在它前面，用户先看到能用的那几项。
+					order: 150,
+					resolve: function (target, signal) {
+						var sessionId = target && target.sessionId;
+						var path = target && target.path;
+						if (!sessionId || !path) return [];
+						// ✅ vc156：撤掉 vc154 的 stat 门。
+						//   这项改成**永远同步返回**：任何时刻长按都在这张菜单里。
+						//   上游 open-in-app 的 resolve 由 index.js 的热补丁兜住（失败时给灰占位），
+						//   file-actions 本来就 try/catch，所以七项数量恒定。
+						return [
+									{
+										id: 'dsh-android-open',
+										label: '用手机应用打开',
+										icon: { key: 'open-in-app.application' },
+										run: function () { return mpOpenPathNative(sessionId, path, 'open'); },
+									},
+									{
+										id: 'dsh-android-reveal',
+										label: '显示文件位置',
+										icon: { key: 'open-in-app.reveal' },
+										run: function () { return mpOpenPathNative(sessionId, path, 'reveal'); },
+									},
+									{
+										// 上游为了「有另存为就不给下载」，非图片文件只会出现「另存为…」。
+										// 手机上两者都该有：这里自己补一个直接落盘的。
+										id: 'dsh-android-download',
+										label: '下载',
+										icon: { key: 'file-actions.download' },
+										failureLabel: '保存失败，请重试',
+										run: function () { return mpOpenPathNative(sessionId, path, 'save'); },
+									},
+								];
+					},
+				}, 'dsh-android-mobile: 文件右键（原生打开）');
+			});
+		});
+	} catch (e) {
+		console.warn('[dsh-android-mobile] 注册文件右键失败:', e && (e.stack || e.message || e));
+	}
+}
+
+/**
+ * 把 open-in-app 那两个「灰着但名字一样」的项藏掉，避免和上面两项重名并存。
+ *
+ * 只处理 `aria-disabled="true"` 的节点：哪天上游真的能用了（不再是灰的），
+ * 这段就不会误伤它。
+ */
+function mpHideGreyNativeItems() {
+	if (typeof window === 'undefined' || window.__mpGreyHide) return;
+	window.__mpGreyHide = true;
+	var NAMES = [
+		'在文件夹显示', '显示文件位置',
+		'使用默认应用打开',
+		'Show in folder', 'Reveal in folder',
+		'Open in default application',
+	];
+	var sweep = function () {
+		var nodes;
+		try {
+			nodes = document.querySelectorAll('[role="menuitem"],[role="option"]');
+		} catch (e) {
+			return;
+		}
+		for (var i = 0; i < nodes.length; i++) {
+			var el = nodes[i];
+			if (el.dataset && el.dataset.mpGreyHidden) continue;
+			var text = (el.textContent || '').trim();
+			if (NAMES.indexOf(text) < 0) continue;
+			var grey = el.getAttribute('aria-disabled') === 'true'
+				|| el.hasAttribute('disabled')
+				|| el.classList.contains('disabled');
+			if (!grey) continue;
+			el.style.setProperty('display', 'none', 'important');
+			if (el.dataset) el.dataset.mpGreyHidden = '1';
+		}
+	};
+	try {
+		new MutationObserver(sweep).observe(document.documentElement, { childList: true, subtree: true });
+	} catch (e) { /* 老内核：退化成定时清扫 */ }
+	sweep();
+	setInterval(sweep, 600);
+}
+
+
+function mpRegisterDeliverablesActions(ctx) {
+	if (mpPrivReact === null) {
+		try { mpPrivReact = require("react"); } catch (e) { mpPrivReact = null; }
+	}
+	if (!mpPrivReact) return;
+	try {
+		ctx.inject(["slots"], function (scope) {
+			scope.slots.inject("deliverables.file.actions", function () {
+				return scope.slots.register({
+					name: "deliverables.file.actions",
+					id: "dsh-android-deliverables-open",
+				}, mpDeliverablesFileActions);
+			});
+			scope.slots.inject("deliverables.review.file.actions", function () {
+				return scope.slots.register({
+					name: "deliverables.review.file.actions",
+					id: "dsh-android-review-open",
+				}, mpDeliverablesFileActions);
+			});
+		});
+	} catch (e) {
+		console.warn("[dsh-android-mobile] 注册交付文件按钮失败:", e && (e.stack || e.message || e));
+	}
+}
+
 function mpRegisterViewsMore(ctx) {
 	if (mpPrivReact === null) {
 		try { mpPrivReact = require("react"); } catch (e) { mpPrivReact = null; }
@@ -12162,6 +12435,10 @@ if (!window.__mpHeaderMenuTimer) {
 			/* 修复 30c：注册 views.actions，让官方 ⋯ 及其「浏览更多插件 / 创建你的插件」
 			   菜单由官方渲染；官方按宽度裁 tab 的问题由「tabs 容器保持 360px 宽」解决。 */
 			mpRegisterViewsMore(ctx);
+			/* 卡片右侧的「保存 / ↗ / ⌄」整块由 div.nyYjTG_actions 隐藏，保存能力改走长按菜单的「下载 / 另存为…」。 */
+			// mpRegisterDeliverablesActions(ctx);
+			mpInstallAndroidFileMenu(ctx);
+			mpHideGreyNativeItems();
 			mpInstallPendingTrust();   /* 修复 51：越早越好 */
 			mpWatchSessions(ctx);       /* 修复 51：等服务就绪 */
 			injectStyles();
@@ -12587,4 +12864,100 @@ setInterval(function () { sweep(document); }, 3000);
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
 else start();
+})();
+
+/* ── Android 原生保存桥 + 卡片按钮区隐藏 ────────────────────────────────
+ *
+ * 1) 为什么补 window.dshDesktop.fileActions
+ *    @deepseek-ai/dsh-client-ui-file-actions 的 BrowserFileActions 构造函数读
+ *    `window.dshDesktop?.fileActions`：有就走「桌面分支」，没有就退回浏览器分支
+ *    `<a href="blob:..." download>`。Android WebView 不支持后者——点了完全无声，
+ *    连 Toast 都没有，用户看到的就是「下载坏了」。
+ *    补上这个服务后，菜单里的「下载」「另存为…」都会走我们的原生落盘。
+ *
+ * 2) 为什么藏 div.nyYjTG_actions
+ *    卡片右侧那块「保存 / ↗ / ⌄」占一行还挤压描述文字；全部能力已经进长按菜单，
+ *    这块就不再需要了。一条 CSS 盖掉，不改上游组件。
+ */
+(function () {
+  if (window.__mpNativeSaveBridge) return;
+  window.__mpNativeSaveBridge = true;
+
+  function toBase64(buffer) {
+    var bytes = new Uint8Array(buffer);
+    var CHUNK = 0x8000;
+    var parts = '';
+    for (var i = 0; i < bytes.length; i += CHUNK) {
+      parts += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+    }
+    return btoa(parts);
+  }
+
+  function nativeBridge() {
+    return typeof window !== 'undefined' ? window.DSHAndroid : null;
+  }
+
+  function save(option) {
+    var opt = option || {};
+    var name = opt.name || 'dsh-file';
+    var mime = opt.mediaType || '';
+    var mode = opt.mode === 'saveAs' ? 'saveAs' : 'download';
+    var bridge = nativeBridge();
+    if (!bridge || typeof bridge.savePresentedBytes !== 'function') {
+      return Promise.reject(new Error('native save unavailable'));
+    }
+    return fetch(opt.url, { credentials: 'include', referrerPolicy: 'no-referrer' })
+      .then(function (resp) {
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        return resp.arrayBuffer();
+      })
+      .then(function (buffer) {
+        var raw = bridge.savePresentedBytes(
+          toBase64(buffer),
+          String(name),
+          String(mime),
+          mode,
+        );
+        var data = {};
+        try { data = JSON.parse(String(raw || '{}')); } catch (_) { data = {}; }
+        if (data.status === 'error') throw new Error(data.message || '保存失败');
+        if (data.status === 'requested') return { status: 'requested' };
+        return { status: 'saved', path: data.path || '' };
+      });
+  }
+
+  window.dshDesktop = window.dshDesktop || {};
+  if (!window.dshDesktop.fileActions) {
+    window.dshDesktop.fileActions = { save: save };
+  }
+
+  // 1) 交付文件卡片右侧的按钮区（保存 / ↗ / ⌄）整块不要
+  // 2) 官方 onboarding（DesktopOnboarding）按桌面 1440 宽画的：正文 + 一副半透明的
+  //    「工作区窗口 / 会话列表 / Finder 侧栏」插图，全部 position:absolute。
+  //    手机 1080 宽时插图压住标题、右侧出界。窄屏把插图整组藏掉，正文改单列。
+  var CSS = [
+    'div.nyYjTG_actions{display:none !important}',
+    '@media (max-width:700px){',
+    '[class*="_welcomeArtwork"],[class*="_welcomeIllustration"],[class*="_creditIllustration"]',
+    '{display:none !important}',
+    '[class*="_welcome"]{position:static !important;display:block !important;',
+    'width:100% !important;max-width:100% !important;height:auto !important;',
+    'padding:16px !important;box-sizing:border-box !important;overflow:visible !important}',
+    '[class*="_heroDescription"],[class*="_subtitle"]{width:auto !important;',
+    'max-width:100% !important;text-align:left !important;margin-left:0 !important}',
+    '[class*="_welcome"] [class*="_start"],[class*="_primaryAction"]{width:100% !important;',
+    'max-width:none !important}',
+    '}',
+  ].join('\n');
+  function injectStyle() {
+    if (document.getElementById('mp-hide-card-actions')) return;
+    var el = document.createElement('style');
+    el.id = 'mp-hide-card-actions';
+    el.textContent = CSS;
+    (document.head || document.documentElement).appendChild(el);
+  }
+  injectStyle();
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', injectStyle, { once: true });
+  }
 })();

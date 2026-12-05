@@ -417,6 +417,29 @@ const BRIDGE_INSTALLER_SOURCE = `(function (post, getRoot, getBubble, getPairing
     shizukuRequestPermission: function () { post('shizukuRequestPermission', []); },
     shizukuOpenManager: function () { post('shizukuOpenManager', []); },
     shizukuOpenDownload: function () { post('shizukuOpenDownload', []); },
+    externalOpenState: function () {
+      return '{"supported":true,"modes":["open","save","share"]}';
+    },
+    openPresentedFile: function (relativeUrl, filename, mode) {
+      var u = String(relativeUrl || '');
+      if (u.indexOf('/__dsh_android_mobile/present-file') !== 0 &&
+          u.indexOf('http://127.0.0.1:') !== 0) {
+        return false;
+      }
+      post('openPresentedFile', [u, String(filename || ''), String(mode || 'open')]);
+      return true;
+    },
+    savePresentedBytes: function (base64, filename, mime, mode) {
+      // Gecko 侧拿不到同步返回值（native messaging 异步）。
+      // 先回「已受理」，真正的结果只会出现在原生日志里。
+      post('savePresentedBytes', [
+        String(base64 || ''),
+        String(filename || ''),
+        String(mime || ''),
+        String(mode || 'download'),
+      ]);
+      return '{"status":"requested"}';
+    },
   };
 })`;
 

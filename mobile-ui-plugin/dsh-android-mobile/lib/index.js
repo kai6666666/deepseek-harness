@@ -34,7 +34,8 @@
  */
 
 import { spawn } from 'node:child_process';
-import { existsSync, openSync, writeSync, closeSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { createReadStream, existsSync, openSync, writeSync, closeSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { readFile, stat } from 'node:fs/promises';
 import net from 'node:net';
@@ -484,9 +485,13 @@ const DEV_ENV_TTL_RUNNING = 2000;
 /**
  * 是否强制重算。
  *
- * ⚠️ 实测 `kind: 'exact'` 的 handler 里 `req.url` 已被剥掉 query
- * （`/devenv?force=1` 匹配成功但拿到的 url 是 `/devenv`），所以
- * **header 是主通道**，query 只作兜底。
+ * ⚠️ 历史记录：早期曾在 `kind: 'exact'` 的 handler 里观察到 `req.url` 丢了 query
+ *   （`/devenv?force=1` 匹配成功但拿到的 url 是 `/devenv`），所以这里
+ *   **header 是主通道**，query 只作兜底。
+ *
+ *   但核对 `dsh-host-webserver` 的 dispatch 后确认：它只拿 `target.pathname` 选 responder，
+ *   交给 handler 的是**原始 `IncomingMessage`**，`req.url` 本身带 query。
+ *   两条路都留着 —— 顶层若将来插了改写中间件，header 那条仅管用。
  */
 function devEnvWantForce(req) {
 	if (String(req?.headers?.['x-dsh-force'] || '') === '1') return true;
@@ -653,6 +658,8 @@ send(200, { ok: false, error: String((e && e.message) || e) });
 }
 },
 }), 'dsh-android-mobile: session projection route');
+
+
 	// ── 开放市场索引代理（debug.59）──────────────────────────────────────────
 	// 为什么需要：`dsh-open-market` 在页面里直接 fetch https://dshopen.org/index.json
 	// （2.4 MB），移动网络/VPN 下 30 s 超时是常态，用户看到「读取失败 / timeout」。
@@ -795,6 +802,158 @@ ctx.effect(() => {
  */
 const safeGet = (name) => { try { return ctx.get(name); } catch { return undefined; } };
 
+// ── 工作区文件「用手机应用打开」：把 sessionController 接到 Android 原生 ──
+//
+// 为什么要在这儿动手：`present.host` 与 `open-in-app` 的可用性全看
+// `sessionController.workspaceDesktop().available`，而它在 Linux 上由
+// `canOpenNativePath()` 决定 —— Android 既没有 DISPLAY 也没有 xdg-open，
+// 于是恒为 false，菜单里「在文件夹显示 / 使用默认应用打开」永远是灰的。
+//
+// 这里在**运行时替换三个方法**（不改官方源码，与 pluginInventory.list /
+// pluginMarket.search 的包装手法一致）：
+//   ① workspaceDesktop        → available=true, fileManager='filemanager'
+//   ② workspacePathApplications → 给一个「手机应用」条目，主按钮文案才自然
+//   ③ openWorkspacePath       → 写 $DSH_HOME/open-cmd.json，由 Kotlin 侧轮询执行
+const OPEN_CMD_FILE = path.join(
+	process.env.DSH_HOME || path.join(process.env.HOME || '', '.dsh'),
+	'open-cmd.json',
+);
+
+/** 原子写一条打开请求（tmp + rename），Kotlin 侧 700 ms 轮询消费。 */
+async function writeOpenCommand(targetPath, action) {
+	const fs = await import('node:fs/promises');
+	await fs.mkdir(path.dirname(OPEN_CMD_FILE), { recursive: true });
+	const tmp = OPEN_CMD_FILE + '.tmp';
+	await fs.writeFile(
+		tmp,
+		JSON.stringify({ path: targetPath, action: action || 'open', at: Date.now() }),
+	);
+	await fs.rename(tmp, OPEN_CMD_FILE);
+}
+
+/**
+ * 给上游 `dsh-client-ui-open-in-app` 的 client.js 打一抹兜底。
+ *
+ * 为什么必须改文件：它的 `resolve` 里 `await paths.load()` 会直接 reject，
+ * 而 `paths` 是 open-in-app 自己的 OpenInAppPathController 实例（闭包内，
+ * 外部拿不到），`contextMenus.register` 的调用时机也不由我们控制。
+ * 只有“改它自己的文件”能覆盖已经注册好的 provider。
+ *
+ * 补丁做成幂等 + 带标记（__dshOiaGuarded）：
+ *   · 已经打过 → 直接返回
+ *   · runtime 重解包把它覆盖掉 → 下次启动自动补回
+ * 同时留一份 `.orig` 备份（不写第二遍）。
+ */
+async function patchOpenInAppClient(ctx) {
+	const warn = (msg) => {
+		try { if (ctx && ctx.logger && typeof ctx.logger.warn === 'function') { ctx.logger.warn('[dsh-android-mobile] ' + msg); return; } } catch (e) {}
+		console.warn('[dsh-android-mobile] ' + msg);
+	};
+	try {
+		const fs = await import('node:fs/promises');
+		const path = await import('node:path');
+		const { createRequire } = await import('node:module');
+		const home = process.env.DSH_HOME || path.join(process.env.HOME || '', '.dsh');
+		const SPEC = '@deepseek-ai/dsh-client-ui-open-in-app/lib/client.js';
+		const candidates = [];
+		try {
+			const req = createRequire(path.join(home, 'profiles/web/package.json'));
+			candidates.push(req.resolve(SPEC));
+		} catch (e) { /* 解析不到就继续试固定路径 */ }
+		candidates.push('/opt/dsh/node_modules/' + SPEC);
+		candidates.push(path.join(home, 'profiles/web/node_modules/' + SPEC));
+
+		for (const file of candidates) {
+			let src;
+			try {
+				src = await fs.readFile(file, 'utf8');
+			} catch (e) {
+				continue;
+			}
+			if (src.includes('__dshOiaGuarded')) {
+				warn('open-in-app 兜底已就位 (' + file + ')');
+				return;
+			}
+			const patched = src.replace(
+				/return\(async\(\)=>\{\s*await paths\.load\(\)\s*;/,
+				'return(async()=>{try{await paths.load()}catch(__e){signal.throwIfAborted();return fileMenu(target,void 0)}/*__dshOiaGuarded*/;',
+			);
+			if (patched === src) {
+				warn('open-in-app 兜底未命中锚点: ' + file);
+				continue;
+			}
+			try {
+				await fs.writeFile(file + '.orig', src, { flag: 'wx' });
+			} catch (e) { /* .orig 已存在就别覆盖 */ }
+			await fs.writeFile(file, patched, 'utf8');
+			warn('open-in-app client.js 已加兜底（重启后生效）: ' + file);
+			return;
+		}
+		warn('open-in-app 兜底找不到目标文件；候选均为空/不可读');
+	} catch (error) {
+		warn('open-in-app 兜底失败: ' + ((error && error.message) || error));
+	}
+}
+
+/** 把 sessionController 接到 Android；成功返回 true（用于停止重试）。 */
+function patchSessionController(sc) {
+	if (!sc || sc.__dshAndroidPatched === true) return false;
+
+	const origDesktop = typeof sc.workspaceDesktop === 'function' ? sc.workspaceDesktop.bind(sc) : null;
+	sc.workspaceDesktop = function () {
+		let base;
+		try {
+			base = origDesktop ? origDesktop() : { name: 'android', fileManager: null };
+		} catch {
+			base = { name: 'android', fileManager: null };
+		}
+		return {
+			...base,
+			available: true,
+			fileManager: (base && base.fileManager) || 'filemanager',
+		};
+	};
+
+	if (typeof sc.workspacePathApplications === 'function') {
+		sc.workspacePathApplications = async function () {
+			// icon 必须是 null 或 data:image/(png|svg+xml);base64 —— 上游会校验。
+			return [{ id: 'dsh-android-native', name: '手机应用', default: true, icon: null }];
+		};
+	}
+
+	const origOpen = typeof sc.openWorkspacePath === 'function' ? sc.openWorkspacePath.bind(sc) : null;
+	sc.openWorkspacePath = async function (request, signal) {
+		const target = String(request?.path || '');
+		const action = String(request?.action || 'open');
+		if (!target) return origOpen ? origOpen(request, signal) : undefined;
+		try {
+			await writeOpenCommand(target, action);
+			return { ok: true };
+		} catch (error) {
+			ctx.logger?.warn?.(`[dsh-android-mobile] 写 open-cmd 失败: ${error?.message ?? error}`);
+			return origOpen ? origOpen(request, signal) : undefined;
+		}
+	};
+
+	sc.__dshAndroidPatched = true;
+	console.warn('[dsh-android-mobile] sessionController 已接到 Android 原生打开');
+	return true;
+}
+
+// open-in-app 的文件菜单兜底：改它自己的 client.js（启动时幂等补）
+patchOpenInAppClient(ctx).catch(() => {});
+
+if (!patchSessionController(safeGet('sessionController'))) {
+	const timer = setInterval(() => {
+		try {
+			if (patchSessionController(safeGet('sessionController'))) clearInterval(timer);
+		} catch {
+			clearInterval(timer);
+		}
+	}, 500);
+	setTimeout(() => clearInterval(timer), 60000);
+}
+
 // ── 内置插件清单：去抖 + 快照缓存 ────────────────────────────────
 //
 // `pluginInventory.list()`（@deepseek-ai/dsh-host-plugin-inventory）每次调用都
@@ -906,4 +1065,213 @@ if (!installMarketCache(safeGet('pluginMarket'))) {
 	}, 500);
 	setTimeout(() => clearInterval(timer), 60000);
 }
+
+// ── 交付文件原生打开/保存（方法 4：Cookie 鉴权签发 Ticket + 无 Cookie 流式拉取）──
+const PRESENT_TICKET_TTL_MS = 30000;
+const PRESENT_TICKET_MAX = 64;
+const presentTickets = new Map();
+const issuePresentTicket = (absolutePath, filename, action) => {
+	const now = Date.now();
+	for (const [k, v] of presentTickets) {
+		if (v.expiresAt <= now) presentTickets.delete(k);
+	}
+	while (presentTickets.size >= PRESENT_TICKET_MAX) {
+		const oldest = presentTickets.keys().next().value;
+		if (oldest === undefined) break;
+		presentTickets.delete(oldest);
+	}
+	const ticket = randomBytes(24).toString('hex');
+	presentTickets.set(ticket, {
+		path: absolutePath,
+		filename: filename || path.basename(absolutePath) || 'dsh-file',
+		action: action === 'reveal' ? 'reveal' : action === 'save' ? 'save' : 'open',
+		expiresAt: now + PRESENT_TICKET_TTL_MS,
+	});
+	return ticket;
+};
+
+ctx.effect(() => ctx.webServer.register({
+	kind: 'exact',
+	path: '/__dsh_android_mobile/present-file',
+	handler: async (req, res) => {
+		if (req.method !== 'GET' && req.method !== 'HEAD') {
+			res.writeHead(405, { allow: 'GET, HEAD', 'cache-control': 'no-store' });
+			res.end();
+			return;
+		}
+		let ticket = '';
+		try {
+			const u = new URL(req.url || '/', 'http://127.0.0.1');
+			ticket = u.searchParams.get('ticket') || '';
+		} catch {}
+		const entry = ticket ? presentTickets.get(ticket) : undefined;
+		if (ticket) presentTickets.delete(ticket);
+		if (!entry || entry.expiresAt <= Date.now()) {
+			res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+			res.end('Ticket invalid or expired');
+			return;
+		}
+		if (entry.action === 'reveal') {
+			// 「显示文件位置」不需要内容：只回目录，让原生拉起文件管理器定位。
+			let isDir = false;
+			try {
+				isDir = (await stat(entry.path)).isDirectory();
+			} catch {
+				isDir = false;
+			}
+			const dir = isDir ? entry.path : path.dirname(entry.path);
+			res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+			res.end(JSON.stringify({ reveal: dir }));
+			return;
+		}
+		let st;
+		try {
+			st = await stat(entry.path);
+		} catch {
+			res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+			res.end('File not found');
+			return;
+		}
+		if (!st.isFile()) {
+			res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+			res.end('Not a regular file');
+			return;
+		}
+		const safeAscii = entry.filename.replace(/[^A-Za-z0-9._-]/g, '_') || 'dsh-file';
+		const encodedUtf8 = encodeURIComponent(entry.filename).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+		res.writeHead(200, {
+			'content-type': 'application/octet-stream',
+			'content-length': String(st.size),
+			'content-disposition': `attachment; filename="${safeAscii}"; filename*=UTF-8''${encodedUtf8}`,
+			'cache-control': 'no-store',
+		});
+		if (req.method === 'HEAD') {
+			res.end();
+			return;
+		}
+		const stream = createReadStream(entry.path);
+		const cleanup = () => {
+			try { stream.destroy(); } catch {}
+		};
+		res.on('close', cleanup);
+		stream.on('error', (err) => {
+			ctx.logger?.warn?.(`[dsh-android-mobile] present-file 流读取失败: ${err?.message ?? err}`);
+			if (!res.headersSent) {
+				res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' });
+				res.end('Read failed');
+			} else {
+				res.destroy();
+			}
+		});
+		stream.pipe(res);
+	},
+}), 'dsh-android-mobile: present-file stream route');
+
+ctx.inject(['connection', 'workspaceFiles', 'sandboxPolicy'], (subCtx) => {
+	subCtx.connection.fetch.register({
+		path: '/api/dsh-android/open-path',
+		methods: ['POST'],
+		requestBody: 'buffered',
+		fetch: async (request) => {
+			let body;
+			try {
+				body = await request.json();
+			} catch {
+				return Response.json({ error: 'Invalid JSON' }, { status: 400 });
+			}
+			const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : '';
+			const relPath = typeof body?.path === 'string' ? body.path : '';
+			const action = body?.action === 'reveal' ? 'reveal'
+				: body?.action === 'save' ? 'save' : 'open';
+			if (!sessionId || !relPath) {
+				return Response.json({ error: 'Missing sessionId/path' }, { status: 400 });
+			}
+			const scopes = [
+				{ sessionId, workspaceRoot: subCtx.sandboxPolicy.workspaceRoot },
+				{ sessionId },
+			];
+			let absolutePath;
+			let lastError;
+			for (const scope of scopes) {
+				try {
+					const got = await subCtx.workspaceFiles.stat(scope, relPath, request.signal);
+					if (got?.absolutePath) {
+						absolutePath = got.absolutePath;
+						break;
+					}
+				} catch (error) {
+					lastError = error;
+				}
+			}
+			if (!absolutePath) {
+				request.signal.throwIfAborted();
+				return Response.json(
+					{ error: String(lastError?.message ?? lastError ?? 'Path not found') },
+					{ status: 404 },
+				);
+			}
+			const filename = path.basename(absolutePath) || 'dsh-file';
+			const ticket = issuePresentTicket(absolutePath, filename, action);
+			return Response.json({ ticket, filename }, { headers: { 'cache-control': 'no-store' } });
+		},
+	});
+});
+
+ctx.inject(['connection', 'sessionQuery', 'workspaceFiles', 'sandboxPolicy'], (subCtx) => {
+	subCtx.connection.fetch.register({
+		path: '/api/dsh-android/present-ticket',
+		methods: ['POST'],
+		requestBody: 'buffered',
+		fetch: async (request) => {
+			let body;
+			try {
+				body = await request.json();
+			} catch {
+				return Response.json({ error: 'Invalid JSON' }, { status: 400 });
+			}
+			const kind = body?.kind === 'changes' ? 'changes' : 'present';
+			const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : '';
+			const seq = Number(body?.seq);
+			const index = Number(body?.index);
+			if (!sessionId || !Number.isSafeInteger(seq) || seq < 0 || !Number.isSafeInteger(index) || index < 0) {
+				return Response.json({ error: 'Invalid file coordinates' }, { status: 400 });
+			}
+			try {
+				let relPath;
+				let workspaceRoot;
+				if (kind === 'changes') {
+					let changesSvc;
+					try { changesSvc = subCtx.get('workspaceChanges'); } catch {}
+					const summary = changesSvc?.summary?.(sessionId, seq);
+					const file = summary?.files?.[index];
+					if (!file?.path) return Response.json({ error: 'Changed file not found' }, { status: 404 });
+					relPath = file.path;
+					workspaceRoot = summary.cwd ?? subCtx.sandboxPolicy.workspaceRoot;
+				} else {
+					const { target, session } = await subCtx.sessionQuery.readEvent({
+						sessionId,
+						seq,
+						before: 0,
+						after: 0,
+					}, request.signal);
+					const file = target?.type === 'deliverables/presented' ? target?.data?.files?.[index] : undefined;
+					if (!file?.path) return Response.json({ error: 'Presented file not found' }, { status: 404 });
+					relPath = file.path;
+					workspaceRoot = session?.cwd ?? subCtx.sandboxPolicy.workspaceRoot;
+				}
+				request.signal.throwIfAborted();
+				const { absolutePath } = await subCtx.workspaceFiles.stat({
+					sessionId,
+					workspaceRoot,
+				}, relPath, request.signal);
+				const filename = path.basename(absolutePath) || path.basename(relPath) || 'dsh-file';
+				const ticket = issuePresentTicket(absolutePath, filename);
+				return Response.json({ ticket, filename }, { headers: { 'cache-control': 'no-store' } });
+			} catch (err) {
+				request.signal.throwIfAborted();
+				return Response.json({ error: String(err?.message ?? err) }, { status: 404 });
+			}
+		},
+	});
+});
 }

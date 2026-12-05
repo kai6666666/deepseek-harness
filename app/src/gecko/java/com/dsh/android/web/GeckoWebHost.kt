@@ -754,6 +754,17 @@ class GeckoWebHost(
                         }
                         appendDownloadChunk(args.optString(0))
                     }
+                    "openPresentedFile" -> b.openPresentedFile(
+                        args.optString(0, ""),
+                        args.optString(1, ""),
+                        args.optString(2, "open"),
+                    )
+                    "savePresentedBytes" -> b.savePresentedBytes(
+                        args.optString(0, ""),
+                        args.optString(1, ""),
+                        args.optString(2, ""),
+                        args.optString(3, "download"),
+                    )
                     "downloadEnd" -> finishDownload()
                     "downloadError" -> {
                         // 页面侧拿不到数据（401/403/网络）。必须明确记日志：

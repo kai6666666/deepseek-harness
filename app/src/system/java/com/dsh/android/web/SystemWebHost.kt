@@ -810,4 +810,14 @@ private class SystemPageBridge(private val impl: PageBridge) {
 
     @android.webkit.JavascriptInterface
     fun runtimeDeltaApply(): Boolean = impl.runtimeDeltaApply()
+
+    @android.webkit.JavascriptInterface
+    fun externalOpenState(): String = impl.externalOpenState()
+
+    @android.webkit.JavascriptInterface
+    fun openPresentedFile(relativeUrl: String, filename: String, mode: String): Boolean =
+        impl.openPresentedFile(relativeUrl, filename, mode)
+    @android.webkit.JavascriptInterface
+    fun savePresentedBytes(base64: String, filename: String, mime: String, mode: String): String =
+        impl.savePresentedBytes(base64, filename, mime, mode)
 }
