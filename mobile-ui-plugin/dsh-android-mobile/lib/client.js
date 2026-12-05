@@ -11921,7 +11921,8 @@ function mpOpenPathNative(sessionId, path, action) {
 		.then(function (data) {
 			if (!data || !data.ticket) throw new Error('missing ticket');
 			var rel = '/__dsh_android_mobile/present-file?ticket=' + encodeURIComponent(data.ticket);
-			bridge.openPresentedFile(rel, String(data.filename || 'dsh-file'), action === 'reveal' ? 'reveal' : 'open');
+			var mode = action === 'reveal' ? 'reveal' : action === 'save' ? 'save' : 'open';
+			bridge.openPresentedFile(rel, String(data.filename || 'dsh-file'), mode);
 		})
 		.catch(function (err) {
 			console.warn('[dsh-android-mobile] open-path 失败:', err && (err.message || err));
@@ -11933,31 +11934,49 @@ function mpInstallAndroidFileMenu(ctx) {
 	var bridge = window.DSHAndroid;
 	if (!bridge || typeof bridge.openPresentedFile !== 'function') return;
 	try {
-		ctx.inject(['contextMenus'], function (scope) {
+		ctx.inject(['contextMenus', 'remote.workspaceFiles'], function (scope) {
 			scope.effect(function () {
 				return scope.contextMenus.register({
 					id: 'dsh-android-native-open',
 					target: 'file',
-					// open-in-app 用 order:100；这里排在它前面，用户先看到能用的那两项。
+					// open-in-app 用 order:100；这里排在它前面，用户先看到能用的那几项。
 					order: 150,
-					resolve: function (target) {
+					resolve: function (target, signal) {
 						var sessionId = target && target.sessionId;
 						var path = target && target.path;
 						if (!sessionId || !path) return [];
-						return [
-							{
-								id: 'dsh-android-open',
-								label: '用手机应用打开',
-								icon: { key: 'open-in-app.application' },
-								run: function () { return mpOpenPathNative(sessionId, path, 'open'); },
-							},
-							{
-								id: 'dsh-android-reveal',
-								label: '显示文件位置',
-								icon: { key: 'open-in-app.reveal' },
-								run: function () { return mpOpenPathNative(sessionId, path, 'reveal'); },
-							},
-						];
+						// ⚠️ 「全有或全无」：用和上游 file-actions 完全同源的探针。
+						//   它拿 workspaceFiles.stat 的 ok 当可用性，那我也拿同一个判据：
+						//   stat 失败（连接还没就绪）就连我也不出来，
+						//   宁可整张菜单不弹，也不留一张残缺的。
+						return Promise.resolve()
+							.then(function () { return scope.remote.workspaceFiles.stat(sessionId, path, signal); })
+							.then(function (probe) {
+								if (!probe || !probe.ok) return [];
+								return [
+									{
+										id: 'dsh-android-open',
+										label: '用手机应用打开',
+										icon: { key: 'open-in-app.application' },
+										run: function () { return mpOpenPathNative(sessionId, path, 'open'); },
+									},
+									{
+										id: 'dsh-android-reveal',
+										label: '显示文件位置',
+										icon: { key: 'open-in-app.reveal' },
+										run: function () { return mpOpenPathNative(sessionId, path, 'reveal'); },
+									},
+									{
+										// 上游为了「有另存为就不给下载」，非图片文件只会出现「另存为…」。
+										// 手机上两者都该有：这里自己补一个直接落盘的。
+										id: 'dsh-android-download',
+										label: '下载',
+										icon: { key: 'file-actions.download' },
+										failureLabel: '保存失败，请重试',
+										run: function () { return mpOpenPathNative(sessionId, path, 'save'); },
+									},
+								];
+							});
 					},
 				}, 'dsh-android-mobile: 文件右键（原生打开）');
 			});
@@ -12908,7 +12927,24 @@ else start();
     window.dshDesktop.fileActions = { save: save };
   }
 
-  var CSS = 'div.nyYjTG_actions{display:none !important}';
+  // 1) 交付文件卡片右侧的按钮区（保存 / ↗ / ⌄）整块不要
+  // 2) 官方 onboarding（DesktopOnboarding）按桌面 1440 宽画的：正文 + 一副半透明的
+  //    「工作区窗口 / 会话列表 / Finder 侧栏」插图，全部 position:absolute。
+  //    手机 1080 宽时插图压住标题、右侧出界。窄屏把插图整组藏掉，正文改单列。
+  var CSS = [
+    'div.nyYjTG_actions{display:none !important}',
+    '@media (max-width:700px){',
+    '[class*="_welcomeArtwork"],[class*="_welcomeIllustration"],[class*="_creditIllustration"]',
+    '{display:none !important}',
+    '[class*="_welcome"]{position:static !important;display:block !important;',
+    'width:100% !important;max-width:100% !important;height:auto !important;',
+    'padding:16px !important;box-sizing:border-box !important;overflow:visible !important}',
+    '[class*="_heroDescription"],[class*="_subtitle"]{width:auto !important;',
+    'max-width:100% !important;text-align:left !important;margin-left:0 !important}',
+    '[class*="_welcome"] [class*="_start"],[class*="_primaryAction"]{width:100% !important;',
+    'max-width:none !important}',
+    '}',
+  ].join('\n');
   function injectStyle() {
     if (document.getElementById('mp-hide-card-actions')) return;
     var el = document.createElement('style');

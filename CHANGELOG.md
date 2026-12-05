@@ -1,4 +1,32 @@
 # 更新日志
+## [0.2.2-rc.5] — 2026-12-05（vc154 引导页适配 + 菜单原子化 + 下载项）
+vc=154
+
+### 界面：官方 onboarding 窄屏适配
+- `DesktopOnboarding` 是按桌面 1440 宽画的：正文 + 一副半透明的「工作区窗口 /
+  会话列表 / Finder 侧栏」插图，全是 `position:absolute`。手机 1080 宽时插图压住
+  标题、右侧出界，只剩「开始设置」能看见。
+- 窄屏（≤700px）规则：`_welcomeArtwork` / `_welcomeIllustration` / `_creditIllustration`
+  整组隐藏；`_welcome` 改 static + 满宽；`_heroDescription` 左对齐；
+  `_start` / `_primaryAction` 满宽。只改渲染，桌面端由媒体查询挡着。
+
+### 菜单「全有或全无」
+- 之前连接未就绪时，上游 file-actions 的 `workspaceFiles.stat` 失败 → 它四项消失，
+  只剩我们两项，形成一张残缺菜单 + 「操作失败，请重试」。
+- 现在我们的 resolve 也先跑**同一个** `remote.workspaceFiles.stat` 探针：
+  `probe.ok === false` 时返回 `[]`。所有注册者一起空 → 菜单不弹，不再留残缺。
+
+### 补回「下载」
+- 注入 `window.dshDesktop.fileActions` 修原生下载后，`canSaveAs` 变 true，
+  上游对非图片文件就只给「另存为…」，把「下载」自己排除了。
+- 现在自己注册 `target:file` 的「下载」项：
+  `open-path(action:'save') → ticket → openPresentedFile(...,'save')` →
+  直接写 `Download/DSH/`，与上游「另存为…」并存。
+- `index.js`：`open-path` 与 `issuePresentTicket` 都认 `save`。
+
+### 版本
+- mobile-ui 1.1.0-207 → **1.1.0-208**（三处同源）。
+
 ## [0.2.2-rc.5] — 2026-12-05（vc153 菜单接管保存 + 原生下载）
 vc=153
 

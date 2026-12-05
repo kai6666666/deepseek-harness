@@ -1015,7 +1015,7 @@ const issuePresentTicket = (absolutePath, filename, action) => {
 	presentTickets.set(ticket, {
 		path: absolutePath,
 		filename: filename || path.basename(absolutePath) || 'dsh-file',
-		action: action === 'reveal' ? 'reveal' : 'open',
+		action: action === 'reveal' ? 'reveal' : action === 'save' ? 'save' : 'open',
 		expiresAt: now + PRESENT_TICKET_TTL_MS,
 	});
 	return ticket;
@@ -1112,7 +1112,8 @@ ctx.inject(['connection', 'workspaceFiles', 'sandboxPolicy'], (subCtx) => {
 			}
 			const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : '';
 			const relPath = typeof body?.path === 'string' ? body.path : '';
-			const action = body?.action === 'reveal' ? 'reveal' : 'open';
+			const action = body?.action === 'reveal' ? 'reveal'
+				: body?.action === 'save' ? 'save' : 'open';
 			if (!sessionId || !relPath) {
 				return Response.json({ error: 'Missing sessionId/path' }, { status: 400 });
 			}
