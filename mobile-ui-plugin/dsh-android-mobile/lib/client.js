@@ -12412,7 +12412,8 @@ if (!window.__mpHeaderMenuTimer) {
 			/* 修复 30c：注册 views.actions，让官方 ⋯ 及其「浏览更多插件 / 创建你的插件」
 			   菜单由官方渲染；官方按宽度裁 tab 的问题由「tabs 容器保持 360px 宽」解决。 */
 			mpRegisterViewsMore(ctx);
-			mpRegisterDeliverablesActions(ctx);
+			/* 卡片右侧的「保存 / ↗ / ⌄」整块由 div.nyYjTG_actions 隐藏，保存能力改走长按菜单的「下载 / 另存为…」。 */
+			// mpRegisterDeliverablesActions(ctx);
 			mpInstallAndroidFileMenu(ctx);
 			mpHideGreyNativeItems();
 			mpInstallPendingTrust();   /* 修复 51：越早越好 */
@@ -12840,4 +12841,83 @@ setInterval(function () { sweep(document); }, 3000);
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
 else start();
+})();
+
+/* ── Android 原生保存桥 + 卡片按钮区隐藏 ────────────────────────────────
+ *
+ * 1) 为什么补 window.dshDesktop.fileActions
+ *    @deepseek-ai/dsh-client-ui-file-actions 的 BrowserFileActions 构造函数读
+ *    `window.dshDesktop?.fileActions`：有就走「桌面分支」，没有就退回浏览器分支
+ *    `<a href="blob:..." download>`。Android WebView 不支持后者——点了完全无声，
+ *    连 Toast 都没有，用户看到的就是「下载坏了」。
+ *    补上这个服务后，菜单里的「下载」「另存为…」都会走我们的原生落盘。
+ *
+ * 2) 为什么藏 div.nyYjTG_actions
+ *    卡片右侧那块「保存 / ↗ / ⌄」占一行还挤压描述文字；全部能力已经进长按菜单，
+ *    这块就不再需要了。一条 CSS 盖掉，不改上游组件。
+ */
+(function () {
+  if (window.__mpNativeSaveBridge) return;
+  window.__mpNativeSaveBridge = true;
+
+  function toBase64(buffer) {
+    var bytes = new Uint8Array(buffer);
+    var CHUNK = 0x8000;
+    var parts = '';
+    for (var i = 0; i < bytes.length; i += CHUNK) {
+      parts += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+    }
+    return btoa(parts);
+  }
+
+  function nativeBridge() {
+    return typeof window !== 'undefined' ? window.DSHAndroid : null;
+  }
+
+  function save(option) {
+    var opt = option || {};
+    var name = opt.name || 'dsh-file';
+    var mime = opt.mediaType || '';
+    var mode = opt.mode === 'saveAs' ? 'saveAs' : 'download';
+    var bridge = nativeBridge();
+    if (!bridge || typeof bridge.savePresentedBytes !== 'function') {
+      return Promise.reject(new Error('native save unavailable'));
+    }
+    return fetch(opt.url, { credentials: 'include', referrerPolicy: 'no-referrer' })
+      .then(function (resp) {
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        return resp.arrayBuffer();
+      })
+      .then(function (buffer) {
+        var raw = bridge.savePresentedBytes(
+          toBase64(buffer),
+          String(name),
+          String(mime),
+          mode,
+        );
+        var data = {};
+        try { data = JSON.parse(String(raw || '{}')); } catch (_) { data = {}; }
+        if (data.status === 'error') throw new Error(data.message || '保存失败');
+        if (data.status === 'requested') return { status: 'requested' };
+        return { status: 'saved', path: data.path || '' };
+      });
+  }
+
+  window.dshDesktop = window.dshDesktop || {};
+  if (!window.dshDesktop.fileActions) {
+    window.dshDesktop.fileActions = { save: save };
+  }
+
+  var CSS = 'div.nyYjTG_actions{display:none !important}';
+  function injectStyle() {
+    if (document.getElementById('mp-hide-card-actions')) return;
+    var el = document.createElement('style');
+    el.id = 'mp-hide-card-actions';
+    el.textContent = CSS;
+    (document.head || document.documentElement).appendChild(el);
+  }
+  injectStyle();
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', injectStyle, { once: true });
+  }
 })();

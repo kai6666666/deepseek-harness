@@ -429,6 +429,17 @@ const BRIDGE_INSTALLER_SOURCE = `(function (post, getRoot, getBubble, getPairing
       post('openPresentedFile', [u, String(filename || ''), String(mode || 'open')]);
       return true;
     },
+    savePresentedBytes: function (base64, filename, mime, mode) {
+      // Gecko 侧拿不到同步返回值（native messaging 异步）。
+      // 先回「已受理」，真正的结果只会出现在原生日志里。
+      post('savePresentedBytes', [
+        String(base64 || ''),
+        String(filename || ''),
+        String(mime || ''),
+        String(mode || 'download'),
+      ]);
+      return '{"status":"requested"}';
+    },
   };
 })`;
 

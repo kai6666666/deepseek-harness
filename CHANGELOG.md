@@ -1,4 +1,34 @@
 # 更新日志
+## [0.2.2-rc.5] — 2026-12-05（vc153 菜单接管保存 + 原生下载）
+vc=153
+
+### 界面
+- 交付文件卡片右侧的「保存 / ↗ / ⌄」整块隐藏（`div.nyYjTG_actions`）。
+  所有操作都改由长按菜单提供：用手机应用打开 / 显示文件位置 / 下载 / 另存为…
+- 插件自己那个「保存」按钮同时停用（`mpRegisterDeliverablesActions` 已注释）。
+
+### 修正：「下载」点了没反应
+- `@deepseek-ai/dsh-client-ui-file-actions` 的 `BrowserFileActions` 走的是
+  `<a href="blob:..." download>`，**Android WebView 不支持**，点了完全无声。
+- 现在插件在页面最早期补上 `window.dshDesktop.fileActions`，让同一个
+  `BrowserFileActions` 走桌面分支，由我们把字节交给原生：
+  - `download` → `savePresentedBytes(b64, name, mime, 'download')` → 直接写
+    `Download/DSH/`（有全盘权限）或 MediaStore，回 `{"status":"saved","path":…}`
+  - `saveAs` → `ACTION_CREATE_DOCUMENT`，用户选位置，回 `{"status":"requested"}`
+- 附带效果：菜单自动多出「另存为…」，正好补上卡片上被拿掉的保存入口。
+- 单次桥传上限 32 MB；base64 解码在原生侧做，页面只负责 `fetch` + 编码。
+
+### 原生
+- `PageBridge.savePresentedBytes(base64, filename, mime, mode): String`
+- `SystemWebHost` 加 `@JavascriptInterface`；`GeckoWebHost` + `content.js` 同步白名单
+  （gecko 侧只能异步，先回 `{"status":"requested"}`）。
+- `MainActivity` 新增 `saveAsLauncher`（`ActivityResultContracts.StartActivityForResult`）、
+  `PendingSave`、`startCreateDocument()`。
+- 顺手修掉 vc152 里 `when(mode)` 的 `"reveal"` 分支被排到 `else` 之后的问题。
+
+### 版本
+- mobile-ui 1.1.0-206 → **1.1.0-207**（三处同源）。
+
 ## [0.2.2-rc.5] — 2026-12-05（vc152 修正工作区文件打不开 + 自建文件右键）
 vc=152
 

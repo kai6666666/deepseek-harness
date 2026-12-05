@@ -1082,6 +1082,53 @@ class MainActivity : AppCompatActivity() {
         Log.i(DshApplication.TAG, "通知权限结果: $granted")
     }
 
+    // ══ 「另存为」：页面侧把字节交过来，落到用户选的位置 ═══════════════════
+    //
+    // 为什么不在 JS 里用 <a download>：Android WebView 不支持 blob: + download，
+    // 点了完全无声。所以 dsh-client-ui-file-actions 的 BrowserFileActions 一旦
+    // 看到 window.dshDesktop.fileActions 就走桌面分支，由我们把字节交给原生。
+    /** 等待 SAF 回写的字节；只可能有一份，取消就丢弃。 */
+    private data class PendingSave(val name: String, val mime: String, val bytes: ByteArray)
+
+    private var pendingSave: PendingSave? = null
+
+    /** 单次经桥传入的上限；再大就不该走 base64 这条路了。 */
+    private val maxBridgeSaveBytes = 32 * 1024 * 1024L
+
+    private val saveAsLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val pending = pendingSave
+        pendingSave = null
+        if (pending == null) return@registerForActivityResult
+        val uri = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || uri == null) {
+            Log.i(DshApplication.TAG, "另存为已取消: ${pending.name}")
+            return@registerForActivityResult
+        }
+        lifecycleScope.launch(Dispatchers.IO) {
+            val ok = runCatching {
+                val out = contentResolver.openOutputStream(uri) ?: error("无法打开输出流")
+                out.use { it.write(pending.bytes) }
+            }
+            withContext(Dispatchers.Main) {
+                Log.i(
+                    DshApplication.TAG,
+                    "另存为${if (ok.isSuccess) "成功" else "失败"}: $uri ${pending.bytes.size} 字节",
+                )
+                if (ok.isFailure) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "保存失败：${ok.exceptionOrNull()?.message}",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                } else {
+                    Toast.makeText(this@MainActivity, "已保存 ${pending.name}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
     // ══ 麦克风（语音输入的第三层：内核授权回调 → 这里申请 Android 权限）══════
     //
     // ⚠️ **一次只能有一个权限请求在飞**：`registerForActivityResult` 的 launcher
@@ -1841,7 +1888,10 @@ class MainActivity : AppCompatActivity() {
                     ?: error("无法打开 MediaStore 输出流")
                 val done = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
                 resolver.update(uri, done, null, null)
-                return "Download/DSH/$fileName"
+                // 返回值一律是绝对路径：菜单里「显示文件位置」会拿它去定位目录。
+                // MediaStore 在重名时会加 (1)，那时这里的路径可能差一个后缀。
+                val dir = File(downloadTargetDir(), "DSH")
+                return File(dir, fileName).absolutePath
             } catch (t: Throwable) {
                 runCatching { resolver.delete(uri, null, null) }
                 throw t
@@ -2915,12 +2965,82 @@ class MainActivity : AppCompatActivity() {
             val safeMode = when (mode.lowercase()) {
                 "save" -> "save"
                 "share" -> "share"
-                else -> "open"
                 "reveal" -> "reveal"
+                else -> "open"
             }
             val fallbackName = sanitizeFileName(filename.ifBlank { "dsh-file" })
             handlePresentedFile(resolved, fallbackName, safeMode)
             return true
+        }
+
+        override fun savePresentedBytes(
+            base64: String,
+            filename: String,
+            mime: String,
+            mode: String,
+        ): String {
+            val name = sanitizeFileName(filename.ifBlank { "dsh-file" })
+            val safeMime = mime.ifBlank { "application/octet-stream" }
+            val bytes = runCatching {
+                android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+            }.getOrElse { t ->
+                Log.w(DshApplication.TAG, "交付文件字节解码失败: $name", t)
+                return JSONObject()
+                    .put("status", "error")
+                    .put("message", "内容解码失败")
+                    .toString()
+            }
+            if (bytes.isEmpty()) {
+                return JSONObject().put("status", "error").put("message", "内容为空").toString()
+            }
+            if (bytes.size > maxBridgeSaveBytes) {
+                return JSONObject()
+                    .put("status", "error")
+                    .put("message", "文件超过 ${maxBridgeSaveBytes / 1024 / 1024} MB")
+                    .toString()
+            }
+            if (mode.equals("saveAs", ignoreCase = true)) {
+                pendingSave = PendingSave(name, safeMime, bytes)
+                // launcher.launch 必须在主线程；本方法跑在 WebView 的 JS 线程上。
+                Handler(Looper.getMainLooper()).post { startCreateDocument(name, safeMime) }
+                return JSONObject().put("status", "requested").toString()
+            }
+            return runCatching {
+                val savedPath = savePresentedToDownloads(
+                    name,
+                    safeMime,
+                    java.io.ByteArrayInputStream(bytes),
+                )
+                Log.i(DshApplication.TAG, "下载落盘: $savedPath (${bytes.size} 字节)")
+                JSONObject()
+                    .put("status", "saved")
+                    .put("path", savedPath)
+                    .toString()
+            }.getOrElse { t ->
+                Log.w(DshApplication.TAG, "下载落盘失败: $name", t)
+                JSONObject()
+                    .put("status", "error")
+                    .put("message", t.message ?: "保存失败")
+                    .toString()
+            }
+        }
+
+        /** 起系统「另存为」界面（ACTION_CREATE_DOCUMENT）。 */
+        private fun startCreateDocument(name: String, mime: String) {
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = mime
+                putExtra(Intent.EXTRA_TITLE, name)
+            }
+            runCatching { saveAsLauncher.launch(intent) }.onFailure { t ->
+                pendingSave = null
+                Log.w(DshApplication.TAG, "另存为启动失败: $name", t)
+                Toast.makeText(
+                    this@MainActivity,
+                    "无法打开文件选择器：${t.message}",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
         }
         /** 插件安装落点（必须与 EngineManager.ensureMobileUi 一致）。 */
         private val pluginInstallDir: java.io.File

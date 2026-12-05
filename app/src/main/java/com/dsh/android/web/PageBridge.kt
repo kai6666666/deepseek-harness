@@ -426,4 +426,11 @@ interface PageBridge {
 
     /** 拉取本地引擎交付文件并用系统应用打开 / 分享 / 保存到公共下载目录。 */
     fun openPresentedFile(relativeUrl: String, filename: String, mode: String): Boolean
+    /**
+     * 页面侧把文件内容（base64）交过来，落盘到公共下载目录或走「另存为」。
+     *
+     * mode = download → 直接写 Download/DSH/，返回 {"status":"saved","path":"…"}
+     * mode = saveAs   → 起 ACTION_CREATE_DOCUMENT，返回 {"status":"requested"}
+     */
+    fun savePresentedBytes(base64: String, filename: String, mime: String, mode: String): String
 }
