@@ -119,14 +119,6 @@
           "before": "e956da3d7300e1426e13e14f47e6f981dd1ca345633a406568ee5058ad93e9d8"
         }
       }
-    },
-    "context-menu-fallback.diff": {
-      "0.2.2-rc.5": {
-        "node_modules/@deepseek-ai/dsh-client-ui-context-menu/lib/client.js": {
-          "before": "b8219e60e9408982e8dcba2fd4739953fe182bc729c0f3515242baff97940f60",
-          "after": "6523258c8360765763de69b4943a6488c0452831446e800e543cae72e360ce15"
-        }
-      }
     }
   }
 }
