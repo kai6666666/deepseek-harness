@@ -34,7 +34,8 @@
  */
 
 import { spawn } from 'node:child_process';
-import { existsSync, openSync, writeSync, closeSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { createReadStream, existsSync, openSync, writeSync, closeSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { readFile, stat } from 'node:fs/promises';
 import net from 'node:net';
@@ -906,4 +907,149 @@ if (!installMarketCache(safeGet('pluginMarket'))) {
 	}, 500);
 	setTimeout(() => clearInterval(timer), 60000);
 }
+
+// ── 交付文件原生打开/保存（方法 4：Cookie 鉴权签发 Ticket + 无 Cookie 流式拉取）──
+const PRESENT_TICKET_TTL_MS = 30000;
+const PRESENT_TICKET_MAX = 64;
+const presentTickets = new Map();
+const issuePresentTicket = (absolutePath, filename) => {
+	const now = Date.now();
+	for (const [k, v] of presentTickets) {
+		if (v.expiresAt <= now) presentTickets.delete(k);
+	}
+	while (presentTickets.size >= PRESENT_TICKET_MAX) {
+		const oldest = presentTickets.keys().next().value;
+		if (oldest === undefined) break;
+		presentTickets.delete(oldest);
+	}
+	const ticket = randomBytes(24).toString('hex');
+	presentTickets.set(ticket, {
+		path: absolutePath,
+		filename: filename || path.basename(absolutePath) || 'dsh-file',
+		expiresAt: now + PRESENT_TICKET_TTL_MS,
+	});
+	return ticket;
+};
+
+ctx.effect(() => ctx.webServer.register({
+	kind: 'exact',
+	path: '/__dsh_android_mobile/present-file',
+	handler: async (req, res) => {
+		if (req.method !== 'GET' && req.method !== 'HEAD') {
+			res.writeHead(405, { allow: 'GET, HEAD', 'cache-control': 'no-store' });
+			res.end();
+			return;
+		}
+		let ticket = '';
+		try {
+			const u = new URL(req.url || '/', 'http://127.0.0.1');
+			ticket = u.searchParams.get('ticket') || '';
+		} catch {}
+		const entry = ticket ? presentTickets.get(ticket) : undefined;
+		if (ticket) presentTickets.delete(ticket);
+		if (!entry || entry.expiresAt <= Date.now()) {
+			res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+			res.end('Ticket invalid or expired');
+			return;
+		}
+		let st;
+		try {
+			st = await stat(entry.path);
+		} catch {
+			res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+			res.end('File not found');
+			return;
+		}
+		if (!st.isFile()) {
+			res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+			res.end('Not a regular file');
+			return;
+		}
+		const safeAscii = entry.filename.replace(/[^A-Za-z0-9._-]/g, '_') || 'dsh-file';
+		const encodedUtf8 = encodeURIComponent(entry.filename).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+		res.writeHead(200, {
+			'content-type': 'application/octet-stream',
+			'content-length': String(st.size),
+			'content-disposition': `attachment; filename="${safeAscii}"; filename*=UTF-8''${encodedUtf8}`,
+			'cache-control': 'no-store',
+		});
+		if (req.method === 'HEAD') {
+			res.end();
+			return;
+		}
+		const stream = createReadStream(entry.path);
+		const cleanup = () => {
+			try { stream.destroy(); } catch {}
+		};
+		res.on('close', cleanup);
+		stream.on('error', (err) => {
+			ctx.logger?.warn?.(`[dsh-android-mobile] present-file 流读取失败: ${err?.message ?? err}`);
+			if (!res.headersSent) {
+				res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' });
+				res.end('Read failed');
+			} else {
+				res.destroy();
+			}
+		});
+		stream.pipe(res);
+	},
+}), 'dsh-android-mobile: present-file stream route');
+
+ctx.inject(['connection', 'sessionQuery', 'workspaceFiles', 'sandboxPolicy'], (subCtx) => {
+	subCtx.connection.fetch.register({
+		path: '/api/dsh-android/present-ticket',
+		methods: ['POST'],
+		requestBody: 'buffered',
+		fetch: async (request) => {
+			let body;
+			try {
+				body = await request.json();
+			} catch {
+				return Response.json({ error: 'Invalid JSON' }, { status: 400 });
+			}
+			const kind = body?.kind === 'changes' ? 'changes' : 'present';
+			const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : '';
+			const seq = Number(body?.seq);
+			const index = Number(body?.index);
+			if (!sessionId || !Number.isSafeInteger(seq) || seq < 0 || !Number.isSafeInteger(index) || index < 0) {
+				return Response.json({ error: 'Invalid file coordinates' }, { status: 400 });
+			}
+			try {
+				let relPath;
+				let workspaceRoot;
+				if (kind === 'changes') {
+					let changesSvc;
+					try { changesSvc = subCtx.get('workspaceChanges'); } catch {}
+					const summary = changesSvc?.summary?.(sessionId, seq);
+					const file = summary?.files?.[index];
+					if (!file?.path) return Response.json({ error: 'Changed file not found' }, { status: 404 });
+					relPath = file.path;
+					workspaceRoot = summary.cwd ?? subCtx.sandboxPolicy.workspaceRoot;
+				} else {
+					const { target, session } = await subCtx.sessionQuery.readEvent({
+						sessionId,
+						seq,
+						before: 0,
+						after: 0,
+					}, request.signal);
+					const file = target?.type === 'deliverables/presented' ? target?.data?.files?.[index] : undefined;
+					if (!file?.path) return Response.json({ error: 'Presented file not found' }, { status: 404 });
+					relPath = file.path;
+					workspaceRoot = session?.cwd ?? subCtx.sandboxPolicy.workspaceRoot;
+				}
+				request.signal.throwIfAborted();
+				const { absolutePath } = await subCtx.workspaceFiles.stat({
+					sessionId,
+					workspaceRoot,
+				}, relPath, request.signal);
+				const filename = path.basename(absolutePath) || path.basename(relPath) || 'dsh-file';
+				const ticket = issuePresentTicket(absolutePath, filename);
+				return Response.json({ ticket, filename }, { headers: { 'cache-control': 'no-store' } });
+			} catch (err) {
+				request.signal.throwIfAborted();
+				return Response.json({ error: String(err?.message ?? err) }, { status: 404 });
+			}
+		},
+	});
+});
 }

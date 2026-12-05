@@ -417,6 +417,18 @@ const BRIDGE_INSTALLER_SOURCE = `(function (post, getRoot, getBubble, getPairing
     shizukuRequestPermission: function () { post('shizukuRequestPermission', []); },
     shizukuOpenManager: function () { post('shizukuOpenManager', []); },
     shizukuOpenDownload: function () { post('shizukuOpenDownload', []); },
+    externalOpenState: function () {
+      return '{"supported":true,"modes":["open","save","share"]}';
+    },
+    openPresentedFile: function (relativeUrl, filename, mode) {
+      var u = String(relativeUrl || '');
+      if (u.indexOf('/__dsh_android_mobile/present-file') !== 0 &&
+          u.indexOf('http://127.0.0.1:') !== 0) {
+        return false;
+      }
+      post('openPresentedFile', [u, String(filename || ''), String(mode || 'open')]);
+      return true;
+    },
   };
 })`;
 

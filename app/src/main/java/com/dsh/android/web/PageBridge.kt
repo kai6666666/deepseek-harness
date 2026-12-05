@@ -420,4 +420,10 @@ interface PageBridge {
 
     /** 运行时增量：把已算好的差异下载并落地（异步） */
     fun runtimeDeltaApply(): Boolean
+
+    /** 外部文件打开/保存能力状态（JSON 字符串）。 */
+    fun externalOpenState(): String
+
+    /** 拉取本地引擎交付文件并用系统应用打开 / 分享 / 保存到公共下载目录。 */
+    fun openPresentedFile(relativeUrl: String, filename: String, mode: String): Boolean
 }

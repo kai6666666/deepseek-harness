@@ -19,6 +19,12 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.content.ContentValues
+import android.provider.MediaStore
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
+import java.net.URLDecoder
+import java.util.UUID
 import com.dsh.android.log.DshLog as Log
 import android.view.View
 import android.view.ViewGroup
@@ -1640,6 +1646,204 @@ class MainActivity : AppCompatActivity() {
         return getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir
     }
 
+    private fun resolveLocalEngineUrl(rawUrl: String): String? {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) return null
+        val base = web.currentUrl ?: "http://127.0.0.1:3080/"
+        val baseUri = runCatching { Uri.parse(base) }.getOrNull() ?: return null
+        val targetUri = runCatching {
+            if (trimmed.startsWith("/")) {
+                val bPort = if (baseUri.port > 0) baseUri.port else 3080
+                Uri.parse("http://127.0.0.1:$bPort$trimmed")
+            } else {
+                Uri.parse(trimmed)
+            }
+        }.getOrNull() ?: return null
+        if (targetUri.scheme?.lowercase() != "http") return null
+        if (targetUri.host != "127.0.0.1") return null
+        val basePort = if (baseUri.port > 0) baseUri.port else 3080
+        val targetPort = if (targetUri.port > 0) targetUri.port else basePort
+        if (targetPort != basePort) return null
+        if (targetUri.path != "/__dsh_android_mobile/present-file") return null
+        if (targetUri.getQueryParameter("ticket").isNullOrBlank()) return null
+        return targetUri.toString()
+    }
+
+    private fun sanitizeFileName(raw: String): String {
+        val base = raw.substringAfterLast('/').substringAfterLast('\\').trim()
+        val cleaned = base.replace(Regex("[\\x00-\\x1F\\x7F/:*?\"<>|]"), "_").trim('.')
+        return if (cleaned.isBlank()) "dsh-file" else cleaned.take(180)
+    }
+
+    private fun parseContentDispositionFilename(header: String?): String? {
+        if (header.isNullOrBlank()) return null
+        val utf8Match = Regex("filename\\*\\s*=\\s*UTF-8''([^;\\s]+)", RegexOption.IGNORE_CASE).find(header)
+        if (utf8Match != null) {
+            val decoded = runCatching { URLDecoder.decode(utf8Match.groupValues[1], "UTF-8") }.getOrNull()
+            if (!decoded.isNullOrBlank()) return sanitizeFileName(decoded)
+        }
+        val plainMatch = Regex("filename\\s*=\\s*\"?([^\";]+)\"?", RegexOption.IGNORE_CASE).find(header)
+        if (plainMatch != null) {
+            val valStr = plainMatch.groupValues[1].trim()
+            if (valStr.isNotEmpty()) return sanitizeFileName(valStr)
+        }
+        return null
+    }
+
+    private fun pruneOldSharedOpenFiles() {
+        val root = File(cacheDir, "shared-open")
+        if (!root.isDirectory) return
+        val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+        root.listFiles()?.forEach { child ->
+            if (child.lastModified() < cutoff) {
+                runCatching { child.deleteRecursively() }
+            }
+        }
+    }
+
+    private fun guessMimeType(fileName: String, serverMime: String?): String {
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        if (ext.isNotEmpty()) {
+            val fromExt = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+            if (!fromExt.isNullOrBlank()) return fromExt
+        }
+        val cleaned = serverMime?.substringBefore(';')?.trim()?.lowercase()
+        if (!cleaned.isNullOrBlank() && cleaned != "application/octet-stream") return cleaned
+        return when (ext) {
+            "md", "markdown" -> "text/markdown"
+            "json" -> "application/json"
+            "yaml", "yml" -> "text/yaml"
+            "log", "txt", "csv" -> "text/plain"
+            "apk" -> "application/vnd.android.package-archive"
+            else -> "*/*"
+        }
+    }
+
+    private fun uniqueFile(dir: File, name: String): File {
+        var candidate = File(dir, name)
+        if (!candidate.exists()) return candidate
+        val dot = name.lastIndexOf('.')
+        val stem = if (dot > 0) name.substring(0, dot) else name
+        val ext = if (dot > 0) name.substring(dot) else ""
+        for (i in 1..999) {
+            candidate = File(dir, "$stem ($i)$ext")
+            if (!candidate.exists()) return candidate
+        }
+        return File(dir, "$stem-${System.currentTimeMillis()}$ext")
+    }
+
+    private fun handlePresentedFile(url: String, fallbackName: String, mode: String) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                pruneOldSharedOpenFiles()
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 10_000
+                    readTimeout = 60_000
+                }
+                try {
+                    val code = conn.responseCode
+                    if (code != HttpURLConnection.HTTP_OK) error("HTTP $code")
+                    val finalName = parseContentDispositionFilename(conn.getHeaderField("Content-Disposition"))
+                        ?: fallbackName
+                    val mime = guessMimeType(finalName, conn.contentType)
+                    if (mode == "save") {
+                        val savedPath = savePresentedToDownloads(finalName, mime, conn.inputStream)
+                        Triple("saved", finalName, savedPath)
+                    } else {
+                        val dir = File(cacheDir, "shared-open/${UUID.randomUUID()}").apply { mkdirs() }
+                        val outFile = File(dir, finalName)
+                        conn.inputStream.use { input -> outFile.outputStream().use { input.copyTo(it) } }
+                        Triple(mode, finalName, outFile.absolutePath + "|" + mime)
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            }
+            withContext(Dispatchers.Main) {
+                result
+                    .onSuccess { (kind, name, payload) ->
+                        if (kind == "saved") {
+                            Toast.makeText(this@MainActivity, "已保存 $name 到 $payload", Toast.LENGTH_LONG).show()
+                        } else {
+                            val sep = payload.lastIndexOf('|')
+                            val filePath = payload.substring(0, sep)
+                            val mime = payload.substring(sep + 1)
+                            launchExternalFileIntent(File(filePath), name, mime, kind == "share")
+                        }
+                    }
+                    .onFailure { e ->
+                        Log.w(DshApplication.TAG, "处理交付文件失败: $url", e)
+                        Toast.makeText(this@MainActivity, "文件处理失败：${e.message}", Toast.LENGTH_LONG).show()
+                    }
+            }
+        }
+    }
+
+    private fun savePresentedToDownloads(fileName: String, mime: String, input: java.io.InputStream): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                put(MediaStore.Downloads.MIME_TYPE, if (mime == "*/*") "application/octet-stream" else mime)
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/DSH")
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val resolver = contentResolver
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            if (uri != null) {
+                try {
+                    resolver.openOutputStream(uri)?.use { out -> input.copyTo(out) }
+                        ?: error("无法打开 MediaStore 输出流")
+                    val done = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+                    resolver.update(uri, done, null, null)
+                    return "Download/DSH/$fileName"
+                } catch (t: Throwable) {
+                    runCatching { resolver.delete(uri, null, null) }
+                    throw t
+                }
+            }
+        }
+        val dir = File(downloadTargetDir(), "DSH").apply { mkdirs() }
+        val file = uniqueFile(dir, fileName)
+        input.use { src -> file.outputStream().use { src.copyTo(it) } }
+        return file.absolutePath
+    }
+
+    private fun launchExternalFileIntent(file: File, fileName: String, mime: String, shareOnly: Boolean) {
+        val uri = FileProvider.getUriForFile(this, "${BuildConfig.APPLICATION_ID}.fileprovider", file)
+        val intent = if (shareOnly) {
+            Intent(Intent.ACTION_SEND).apply {
+                type = mime
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        } else {
+            Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }
+        val title = if (shareOnly) "分享 $fileName" else "打开 $fileName"
+        runCatching {
+            startActivity(Intent.createChooser(intent, title))
+        }.onFailure { e ->
+            if (!shareOnly && e is ActivityNotFoundException) {
+                val fallback = Intent(Intent.ACTION_SEND).apply {
+                    type = mime
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                runCatching { startActivity(Intent.createChooser(fallback, "分享 $fileName")) }
+                    .onFailure {
+                        Toast.makeText(this, "没有可用的外部应用打开 $fileName", Toast.LENGTH_LONG).show()
+                    }
+            } else {
+                Log.w(DshApplication.TAG, "拉起外部应用失败: $fileName", e)
+                Toast.makeText(this, "无法打开文件：${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     /**
      * 当前挂起的文件选择结果接收者；null 表示没有等待中的选择。
      *
@@ -2486,6 +2690,23 @@ class MainActivity : AppCompatActivity() {
         override fun runtimeDeltaState(): String = RuntimeDelta.stateJson(filesDir)
 
         override fun runtimeDeltaApply(): Boolean = RuntimeDelta.applyAsync(filesDir)
+
+        override fun externalOpenState(): String = JSONObject()
+            .put("supported", true)
+            .put("modes", org.json.JSONArray(listOf("open", "save", "share")))
+            .toString()
+
+        override fun openPresentedFile(relativeUrl: String, filename: String, mode: String): Boolean {
+            val resolved = resolveLocalEngineUrl(relativeUrl) ?: return false
+            val safeMode = when (mode.lowercase()) {
+                "save" -> "save"
+                "share" -> "share"
+                else -> "open"
+            }
+            val fallbackName = sanitizeFileName(filename.ifBlank { "dsh-file" })
+            handlePresentedFile(resolved, fallbackName, safeMode)
+            return true
+        }
         /** 插件安装落点（必须与 EngineManager.ensureMobileUi 一致）。 */
         private val pluginInstallDir: java.io.File
             get() = java.io.File(filesDir, "home/.dsh/mobile-ui/dsh-android-mobile")

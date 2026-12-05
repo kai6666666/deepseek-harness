@@ -76,6 +76,35 @@ window.__ModuleLoader__.load({
   box-shadow: none !important;
 }
 
+/* 1b. 隐藏「此主机没有可用的桌面…」提示（span），保留 host===error 的重试条（div） */
+[data-mobile] span.nyYjTG_hostStatus {
+  display: none !important;
+}
+.mp-deliv-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mp-deliv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,0.28));
+  background: var(--dsw-alias-bg-layer-2, rgba(128,128,128,0.08));
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mp-deliv-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
 /* 2. 消息操作栏：隐藏点赞/有问题反馈按钮（保留 复制/分支/时间/用时） */
 [data-mobile] button[aria-label="好的回答"],
 [data-mobile] button[aria-label="有问题的回答"] {
@@ -11785,6 +11814,105 @@ function mpViewsMoreActions(props) {
 	return h("div", { className: "mp-views-menu-list" }, rows);
 }
 
+function mpDeliverablesFileActions(props) {
+	var R = mpPrivReact;
+	if (!R) return null;
+	var h = R.createElement;
+	var useState = R.useState;
+	var bridge = typeof window !== "undefined" ? window.DSHAndroid : null;
+	if (!bridge || typeof bridge.openPresentedFile !== "function") return null;
+	var actionUrl = props && props.actionUrl;
+	if (!actionUrl || typeof actionUrl !== "string") return null;
+	var statePair = useState(false);
+	var busy = statePair[0];
+	var setBusy = statePair[1];
+
+	var runMode = function (mode, ev) {
+		if (ev && ev.stopPropagation) ev.stopPropagation();
+		if (ev && ev.preventDefault) ev.preventDefault();
+		if (busy) return;
+		var parsed;
+		try {
+			var u = new URL(actionUrl, location.href);
+			var pathname = u.pathname || "";
+			var kind = pathname.indexOf("changes.open") >= 0 ? "changes"
+				: pathname.indexOf("present.open") >= 0 ? "present" : "";
+			var sessionId = u.searchParams.get("sessionId") || "";
+			var seq = Number(u.searchParams.get("seq"));
+			var index = Number(u.searchParams.get("index"));
+			if (!kind || !sessionId || !isFinite(seq) || !isFinite(index)) return;
+			parsed = { kind: kind, sessionId: sessionId, seq: seq, index: index };
+		} catch (e) {
+			return;
+		}
+		setBusy(true);
+		fetch("/api/dsh-android/present-ticket", {
+			method: "POST",
+			credentials: "include",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify(parsed),
+		})
+			.then(function (resp) {
+				if (!resp.ok) throw new Error("HTTP " + resp.status);
+				return resp.json();
+			})
+			.then(function (data) {
+				if (!data || !data.ticket) throw new Error("missing ticket");
+				var rel = "/__dsh_android_mobile/present-file?ticket=" + encodeURIComponent(data.ticket);
+				bridge.openPresentedFile(rel, String(data.filename || "dsh-file"), mode);
+			})
+			.catch(function (err) {
+				console.warn("[dsh-android-mobile] openPresentedFile failed:", err && (err.message || err));
+			})
+			.finally(function () {
+				setBusy(false);
+			});
+	};
+
+	return h("span", {
+		className: "mp-deliv-actions",
+		onClick: function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); },
+	},
+		h("button", {
+			type: "button",
+			className: "mp-deliv-btn",
+			disabled: busy,
+			onClick: function (ev) { runMode("open", ev); },
+		}, "打开"),
+		h("button", {
+			type: "button",
+			className: "mp-deliv-btn",
+			disabled: busy,
+			onClick: function (ev) { runMode("save", ev); },
+		}, "保存")
+	);
+}
+
+function mpRegisterDeliverablesActions(ctx) {
+	if (mpPrivReact === null) {
+		try { mpPrivReact = require("react"); } catch (e) { mpPrivReact = null; }
+	}
+	if (!mpPrivReact) return;
+	try {
+		ctx.inject(["slots"], function (scope) {
+			scope.slots.inject("deliverables.file.actions", function () {
+				return scope.slots.register({
+					name: "deliverables.file.actions",
+					id: "dsh-android-deliverables-open",
+				}, mpDeliverablesFileActions);
+			});
+			scope.slots.inject("deliverables.review.file.actions", function () {
+				return scope.slots.register({
+					name: "deliverables.review.file.actions",
+					id: "dsh-android-review-open",
+				}, mpDeliverablesFileActions);
+			});
+		});
+	} catch (e) {
+		console.warn("[dsh-android-mobile] 注册交付文件按钮失败:", e && (e.stack || e.message || e));
+	}
+}
+
 function mpRegisterViewsMore(ctx) {
 	if (mpPrivReact === null) {
 		try { mpPrivReact = require("react"); } catch (e) { mpPrivReact = null; }
@@ -12162,6 +12290,7 @@ if (!window.__mpHeaderMenuTimer) {
 			/* 修复 30c：注册 views.actions，让官方 ⋯ 及其「浏览更多插件 / 创建你的插件」
 			   菜单由官方渲染；官方按宽度裁 tab 的问题由「tabs 容器保持 360px 宽」解决。 */
 			mpRegisterViewsMore(ctx);
+			mpRegisterDeliverablesActions(ctx);
 			mpInstallPendingTrust();   /* 修复 51：越早越好 */
 			mpWatchSessions(ctx);       /* 修复 51：等服务就绪 */
 			injectStyles();

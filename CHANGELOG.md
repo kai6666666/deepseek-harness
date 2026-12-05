@@ -1,4 +1,23 @@
-# 更新日志
+## [0.2.2-rc.5] — 2026-12-05（vc150 交付文件用手机 App 打开 / 分享 / 保存）
+vc=150
+Android 上不再只能干看「此主机没有可用的桌面」，交付文件与改动文件可以直接交给手机里的本地 App。
+### 新增
+- `MainActivity`：交付文件拉流后经 `FileProvider` 交 `ACTION_VIEW` / `ACTION_SEND`；
+  `mode=save` 在 Android 10+ 走 `MediaStore.Downloads` 写公共 `Download/DSH/`（免存储权限、文件管理器可见）。
+- `AndroidManifest.xml` + `res/xml/file_provider_paths.xml`：注册 `${applicationId}.fileprovider`，
+  只开放 `cache-path` 的 `shared-open/` 子目录，不暴露整个缓存或私有目录。
+- `PageBridge`：新增 `externalOpenState()` 与 `openPresentedFile(relativeUrl, filename, mode)`；
+  `SystemWebHost` 与 `GeckoWebHost` 两份白名单同步补齐（含 `content.js` 的页面世界垫片）。
+- `dsh-android-mobile` 宿主半：`POST /api/dsh-android/present-ticket`（走 `connection.fetch` 的 owner 鉴权，
+  `workspaceFiles.stat` 校验真实路径）签发 30 s 单次 ticket；`GET /__dsh_android_mobile/present-file`
+  凭 ticket 流式回传（`fs.createReadStream` + 断连销毁 + `filename*=UTF-8` 回传真实文件名）。
+- `dsh-android-mobile` 客户端半：`deliverables.file.actions` / `deliverables.review.file.actions` 注入
+  「打开 / 保存」按钮；`span.nyYjTG_hostStatus` 的桌面不可用提示隐藏（`host === 'error'` 的重试条保留）。
+### 兼容
+- 双内核同源：`system` 走 `@JavascriptInterface`，`gecko` 走 `dispatchInvoke` + 页面世界 `exportFunction`。
+- 原生端不依赖 cookie（GeckoView 无 cookie 读取 API）：鉴权只在浏览器侧换 ticket，拉流只认 ticket。
+- `mobile-ui` 版本 1.1.0-203 → **1.1.0-204**（三处同源：`tools/mobile-ui-version.txt`、
+  `package.json`、`EngineManager.MOBILE_UI_VERSION`），触发 `ensureMobileUi()` 重解包。
 ## [0.2.2-rc.5] — 2026-11-30（vc149 团队气泡误触发修复）
 vc=149
 修复右侧栏按钮误弹「智能体团队协作」提示的问题。
