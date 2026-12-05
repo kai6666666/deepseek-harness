@@ -11929,31 +11929,141 @@ function mpOpenPathNative(sessionId, path, action) {
 		});
 }
 
+/**
+ * 从 open-path 换一张 ticket（open / reveal / save / saveAs 共用一条链）。
+ */
+function mpOpenPathTicket(sessionId, path, action) {
+	return fetch('/api/dsh-android/open-path', {
+		method: 'POST',
+		credentials: 'include',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ sessionId: String(sessionId), path: String(path), action: String(action) }),
+	})
+		.then(function (resp) {
+			if (!resp.ok) throw new Error('HTTP ' + resp.status);
+			return resp.json();
+		})
+		.then(function (data) {
+			if (!data || !data.ticket) throw new Error('missing ticket');
+			return data;
+		});
+}
+
+function mpToBase64(buffer) {
+	var bytes = new Uint8Array(buffer);
+	var CHUNK = 0x8000;
+	var out = '';
+	for (var i = 0; i < bytes.length; i += CHUNK) {
+		out += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+	}
+	return btoa(out);
+}
+
+/** 「另存为…」：整份拉到页面 → base64 → 原生 SAF。 */
+function mpSaveAsNative(sessionId, path) {
+	var bridge = typeof window !== 'undefined' ? window.DSHAndroid : null;
+	if (!bridge || typeof bridge.savePresentedBytes !== 'function') return Promise.resolve();
+	return mpOpenPathTicket(sessionId, path, 'save')
+		.then(function (data) {
+			return fetch('/__dsh_android_mobile/present-file?ticket=' + encodeURIComponent(data.ticket), {
+				credentials: 'include',
+			})
+				.then(function (resp) {
+					if (!resp.ok) throw new Error('HTTP ' + resp.status);
+					return resp.arrayBuffer();
+				})
+				.then(function (buffer) {
+					var raw = bridge.savePresentedBytes(
+						mpToBase64(buffer),
+						String(data.filename || 'dsh-file'),
+						'',
+						'saveAs',
+					);
+					var parsed = {};
+					try { parsed = JSON.parse(String(raw || '{}')); } catch (_) { parsed = {}; }
+					if (parsed.status === 'error') throw new Error(parsed.message || '另存为失败');
+				});
+		})
+		.catch(function (err) {
+			console.warn('[dsh-android-mobile] 另存为失败:', err && (err.message || err));
+		});
+}
+
+/** 「复制文件路径」：拿绝对路径进剪贴板。 */
+function mpCopyPathNative(sessionId, path) {
+	return mpOpenPathTicket(sessionId, path, 'reveal')
+		.then(function (data) {
+			if (!data || !data.path) throw new Error('没有绝对路径');
+			if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error('剪贴板不可用');
+			return navigator.clipboard.writeText(String(data.path));
+		})
+		.catch(function (err) {
+			console.warn('[dsh-android-mobile] 复制路径失败:', err && (err.message || err));
+		});
+}
+
+/**
+ * 菜单兜底表 —— context-menu 打上 tools/patch-context-menu-fallback.mjs 之后，
+ * 某个注册者 resolve 失败/抛出/超时时，按这张表把它缺的项补齐。
+ *
+ * key = contextMenus 注册时的 id：
+ *   open-in-app.file   → 在侧边栏打开 / 在浮窗中打开 / 复制文件路径
+ *   file-actions.file  → 另存为…
+ *
+ * ⚠️ 前两项按主人的要求**不许降级**：上游服务拿不到时只给灰的占位，
+ *    不偷偷换成别的功能。id 故意用 dsh-fb-* —— 兜底只在对方缺席时生效，不会并存。
+ */
+function mpInstallMenuFallback() {
+	if (typeof window === 'undefined' || window.__dshMenuFallbackReady) return;
+	window.__dshMenuFallbackReady = true;
+	var table = window.__dshMenuFallback = window.__dshMenuFallback || {};
+	table['open-in-app.file'] = function (value) {
+		var sessionId = value && value.sessionId;
+		var path = value && value.path;
+		return [
+			{ id: 'dsh-fb-sidebar', label: '在侧边栏打开', disabled: true, run: function () {} },
+			{ id: 'dsh-fb-float', label: '在浮窗中打开', disabled: true, run: function () {} },
+			{
+				id: 'dsh-fb-copy-path',
+				label: '复制文件路径',
+				run: function () { return mpCopyPathNative(sessionId, path); },
+			},
+		];
+	};
+	table['file-actions.file'] = function (value) {
+		var sessionId = value && value.sessionId;
+		var path = value && value.path;
+		return [
+			{
+				id: 'dsh-fb-save-as',
+				label: '另存为…',
+				run: function () { return mpSaveAsNative(sessionId, path); },
+			},
+		];
+	};
+}
+
 function mpInstallAndroidFileMenu(ctx) {
 	if (typeof window === 'undefined') return;
 	var bridge = window.DSHAndroid;
 	if (!bridge || typeof bridge.openPresentedFile !== 'function') return;
+	mpInstallMenuFallback();
 	try {
-		ctx.inject(['contextMenus', 'remote.workspaceFiles'], function (scope) {
+		ctx.inject(['contextMenus'], function (scope) {
 			scope.effect(function () {
 				return scope.contextMenus.register({
 					id: 'dsh-android-native-open',
 					target: 'file',
 					// open-in-app 用 order:100；这里排在它前面，用户先看到能用的那几项。
 					order: 150,
-					resolve: function (target, signal) {
+					resolve: function (target) {
 						var sessionId = target && target.sessionId;
 						var path = target && target.path;
 						if (!sessionId || !path) return [];
-						// ⚠️ 「全有或全无」：用和上游 file-actions 完全同源的探针。
-						//   它拿 workspaceFiles.stat 的 ok 当可用性，那我也拿同一个判据：
-						//   stat 失败（连接还没就绪）就连我也不出来，
-						//   宁可整张菜单不弹，也不留一张残缺的。
-						return Promise.resolve()
-							.then(function () { return scope.remote.workspaceFiles.stat(sessionId, path, signal); })
-							.then(function (probe) {
-								if (!probe || !probe.ok) return [];
-								return [
+						// ⚠️ 同步 resolve：不发网络、不 await、绝不 reject。
+						//   vc154 曾经在这里加过 workspaceFiles.stat 当门，结果 stat 一抖整张菜单就不弹。
+						//   上游的结果不全时，由 tools/patch-context-menu-fallback.mjs 打的兜底补齐。
+						return [
 									{
 										id: 'dsh-android-open',
 										label: '用手机应用打开',
@@ -11975,8 +12085,7 @@ function mpInstallAndroidFileMenu(ctx) {
 										failureLabel: '保存失败，请重试',
 										run: function () { return mpOpenPathNative(sessionId, path, 'save'); },
 									},
-								];
-							});
+						];
 					},
 				}, 'dsh-android-mobile: 文件右键（原生打开）');
 			});

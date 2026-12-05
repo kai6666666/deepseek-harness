@@ -1,4 +1,33 @@
 # 更新日志
+## [0.2.2-rc.5] — 2026-12-05（vc155 菜单兜底：七项一项不少）
+vc=155
+
+### 问题
+- 右键菜单是五个包各自 `resolve` 后合并。任何一个注册者抛出/超时，它那几项**直接不进菜单**
+  且不通知任何人 —— 于是会出现「七项里只剩两项」的半张桌子。
+- vc154 我还在自己的 resolve 里加了 `workspaceFiles.stat` 当门，等于把自己也接进了这条链，
+  结果菜单「大概率不弹 + 操作失败」。本版把这门**撤掉**（找回同步 resolve）。
+
+### 方法一：context-menu 加兜底（`tools/patch-context-menu-fallback.mjs`）
+- 上游锚点 `resolve:(target,signal)=>input.resolve(target.value,signal)` 包一层 try/catch：
+  · 同步异常 → 查 `window.__dshMenuFallback[input.id]`
+  · Promise 拒绝（含超时 abort） → 同样查表
+  · 表里没有 → 仍返回 `[]`（行为与上游一致）
+- 兜底表由插件安装（`mpInstallMenuFallback`）：
+  · `open-in-app.file` → 在侧边栏打开（灰占位）/ 在浮窗中打开（灰占位）/ 复制文件路径（真实现）
+  · `file-actions.file` → 另存为…（真实现）
+- ⚠️ 前两项按主人要求**不降级**：上游服务拿不到就给灰的占位，不偷换成别的功能。
+- 脚本对锚点是「找不到就 exit 1」，runtime 换版本时构建会失败而不是静默失效；
+  CI 另有一条断言，确认补丁后的文件里确实出现 `__dshMenuFallback`。
+
+### 配套
+- `open-path` 支持 `saveAs`，并把 `absolutePath` 一起回给页面
+  （「复制文件路径」直接用，不再另开接口）。
+- 新增页面函数：`mpOpenPathTicket` / `mpSaveAsNative` / `mpCopyPathNative`。
+
+### 版本
+- mobile-ui 1.1.0-208 → **1.1.0-209**（三处同源）。
+
 ## [0.2.2-rc.5] — 2026-12-05（vc154 引导页适配 + 菜单原子化 + 下载项）
 vc=154
 

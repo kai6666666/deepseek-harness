@@ -1015,7 +1015,7 @@ const issuePresentTicket = (absolutePath, filename, action) => {
 	presentTickets.set(ticket, {
 		path: absolutePath,
 		filename: filename || path.basename(absolutePath) || 'dsh-file',
-		action: action === 'reveal' ? 'reveal' : action === 'save' ? 'save' : 'open',
+		action: action === 'reveal' || action === 'save' || action === 'saveAs' ? action : 'open',
 		expiresAt: now + PRESENT_TICKET_TTL_MS,
 	});
 	return ticket;
@@ -1112,8 +1112,11 @@ ctx.inject(['connection', 'workspaceFiles', 'sandboxPolicy'], (subCtx) => {
 			}
 			const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : '';
 			const relPath = typeof body?.path === 'string' ? body.path : '';
-			const action = body?.action === 'reveal' ? 'reveal'
-				: body?.action === 'save' ? 'save' : 'open';
+			// open / reveal / save / saveAs 都走同一条 ticket 链，只是原生侧怎么处理不同。
+			const rawAction = String(body?.action ?? 'open');
+			const action = rawAction === 'reveal' || rawAction === 'save' || rawAction === 'saveAs'
+				? rawAction
+				: 'open';
 			if (!sessionId || !relPath) {
 				return Response.json({ error: 'Missing sessionId/path' }, { status: 400 });
 			}
@@ -1143,7 +1146,11 @@ ctx.inject(['connection', 'workspaceFiles', 'sandboxPolicy'], (subCtx) => {
 			}
 			const filename = path.basename(absolutePath) || 'dsh-file';
 			const ticket = issuePresentTicket(absolutePath, filename, action);
-			return Response.json({ ticket, filename }, { headers: { 'cache-control': 'no-store' } });
+			// absolutePath 一并回给页面：「复制文件路径」要用它，菜单兜底也要。
+			return Response.json(
+				{ ticket, filename, path: absolutePath },
+				{ headers: { 'cache-control': 'no-store' } },
+			);
 		},
 	});
 });

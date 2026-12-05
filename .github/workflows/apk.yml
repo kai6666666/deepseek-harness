@@ -138,6 +138,19 @@ jobs:
           cp _build/runtime/out/arm64-v8a/jniLibs/arm64-v8a/*.so app/src/main/jniLibs/arm64-v8a/
           ls -lh app/src/main/assets/runtime app/src/main/jniLibs/arm64-v8a
 
+      - name: 给右键菜单打兜底补丁（七项原子）
+        run: |
+          set -e
+          node tools/patch-context-menu-fallback.mjs app/src/main/assets/runtime
+
+      - name: 断言兜底补丁已生效
+        run: |
+          set -e
+          F=$(find app/src/main/assets/runtime -path '*dsh-client-ui-context-menu/lib/client.js' | head -1)
+          test -n "$F" || { echo "没找到 context-menu 的 client.js"; exit 1; }
+          grep -q '__dshMenuFallback' "$F" || { echo "兜底补丁没生效"; exit 1; }
+          echo "context-menu 兜底补丁 OK: $F"
+
       - name: mobile-ui 版本戳（读 tools/mobile-ui-version.txt）
         run: |
           set -e
