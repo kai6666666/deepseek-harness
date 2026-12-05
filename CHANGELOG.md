@@ -1,4 +1,32 @@
 # 更新日志
+
+## [0.2.2-rc.5] — 2026-12-05（vc157 在 rc.5 基线上重做方法 4）
+vc=157
+
+基线取 vc149（rc.5 原样，「对话 / 轨迹」两枚 tab 正常），在其上把方法 4 整栈重做：
+
+### A　卡片按钮区
+- 隐藏 `div.nyYjTG_actions`（保存 / ↗ / ⌄ 那一整块）。
+
+### B　下载与原生保存
+- `window.dshDesktop.fileActions` 注入；`open-path(action:'save')` + `savePresentedBytes` → `Download/DSH`。
+
+### C　长按菜单
+- 用手机应用打开 / 显示文件位置 / 下载 / 另存为…。
+
+### D　七项原子
+- 我方 provider 恢复为同步 resolve（撤掉 stat 门）。
+- 上游 `dsh-client-ui-open-in-app` 的 `await paths.load()` 包 try/catch，失败回灰占位。
+- 宿主半每次启动幂等重打该补丁，runtime 重解包后自动恢复。
+
+### E　tabs 行宽度兜底
+- 上游按 `floor((行宽-48)/120)` 决定露几个 tab；手机上行宽只有 360px → 只够 2 枚，
+  第三枚（轨迹）被挤进 moreTabs，而那个⋯也跟着被推出屏幕。
+- 给 `div:has(> [data-conversation-tabs])` 强制 `width/min-width: 720px`
+  → `floor((720-48)/120)=5`，对话 / 轨迹 / 上下文 全部露出。
+
+### 打包
+- `app/src/main/assets/mobile-ui.zip` 重打为 1.1.0-215，`lib/client.js` 与源码逐字节一致。
 ## [0.2.2-rc.5] — 2026-11-30（vc149 团队气泡误触发修复）
 vc=149
 修复右侧栏按钮误弹「智能体团队协作」提示的问题。
