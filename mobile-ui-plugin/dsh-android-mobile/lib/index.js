@@ -485,9 +485,13 @@ const DEV_ENV_TTL_RUNNING = 2000;
 /**
  * 是否强制重算。
  *
- * ⚠️ 实测 `kind: 'exact'` 的 handler 里 `req.url` 已被剥掉 query
- * （`/devenv?force=1` 匹配成功但拿到的 url 是 `/devenv`），所以
- * **header 是主通道**，query 只作兜底。
+ * ⚠️ 历史记录：早期曾在 `kind: 'exact'` 的 handler 里观察到 `req.url` 丢了 query
+ *   （`/devenv?force=1` 匹配成功但拿到的 url 是 `/devenv`），所以这里
+ *   **header 是主通道**，query 只作兜底。
+ *
+ *   但核对 `dsh-host-webserver` 的 dispatch 后确认：它只拿 `target.pathname` 选 responder，
+ *   交给 handler 的是**原始 `IncomingMessage`**，`req.url` 本身带 query。
+ *   两条路都留着 —— 顶层若将来插了改写中间件，header 那条仅管用。
  */
 function devEnvWantForce(req) {
 	if (String(req?.headers?.['x-dsh-force'] || '') === '1') return true;
