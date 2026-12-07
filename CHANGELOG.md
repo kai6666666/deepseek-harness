@@ -1,4 +1,28 @@
 # 更新日志
+## [0.2.2-rc.5] — 2026-12-08（vc188：统计药丸与弹层交回官方 —— R1 开关式）
+vc=188
+### 需求（主人 #43）
+底部栏改回官方前端、弹窗改回官方并与 dsh-Go 一致（图标补齐）；接受溢出省略号 + tooltip。
+### 改动（`MP_STATS_ORIGINAL = true`）
+- `mpBindStatsTrigger` 直接 return ⇒ 不再 `preventDefault/stopPropagation` 劫持药丸点击，
+  官方 `DialogPill` 的 `onClick={setOpen}` 恢复生效（portal 弹层 / Escape / 外点 / 再点关闭）。
+- `processStatsLine` 直接 return ⇒ 药丸文案回到官方原样：
+  `{turns} 轮 {steps} 步 · {tps} tok/s`、`{total} tok · 缓存命中 {percent}%`；
+  tok/s 回到常驻；不再降档；顺带断掉「写 DOM → MutationObserver → 再写」的死循环路径。
+- 自绘 `.mp-stats-*` 弹层成为不可达分支（代码与 CSS 保留，开关一支即回旧行为）。
+- **保留** `nowrap + ellipsis + flex-wrap:nowrap` 三条窄屏约束（撤掉就会回到「两行/裁切」旧 bug），
+  效果即：一行显示，超宽打省略号，官方 `onlyWhenClipped` 在被截断时浮出全文 tooltip。
+### 结果对照（以 dsh-Go 为基准）
+```text
+弹层标题      左图标 + 文案，右侧 titleValue（44,378 tok / 3 轮 6 步）
+弹层正文      <dl> 四行：Token 用量 = 缓存命中% / 未缓存输入 / 缓存读取 /（缓存写入）/ 输出
+              会话统计        = 模型用时 / 工具调用用时 / 首 token 平均（TTFT） / 输出速度（TPS）
+              （无「总量」行、无「轮 / 步」行——两者在标题右侧）
+数据来源      官方 projection（不再 fetch /__dsh_android_mobile/projection + 正则抠数字）
+```
+### 判据（装机后自证）
+药丸文案含 tok / tok/s / 「缓存命中」四字；`.mp-stats-card` 计数 0；出现 `role=dialog` 且
+标题区有 svg、正文是 dl；Escape / 外点 / 再点均关闭；`_verify_vc186.sh` 六项仍全绿。
 ## [0.2.2-rc.5] — 2026-12-07（vc187：把 vc186 合回 main —— P3 进入发行线）
 vc=187
 ### 内容

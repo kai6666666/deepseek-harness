@@ -1812,7 +1812,22 @@ if (st.decodeMs > 0) mpSetRow(card, "tps", Math.round((1000 * st.decodeTokens) /
 fetch("/__dsh_android_mobile/projection", { headers: { accept: "application/json" }, cache: "no-store" })
 .then((r) => r.json()).then(apply1).catch(() => {});
 }
+/**
+ * vc188（R1 开关式）：统计药丸与弹层**交回官方实现**。
+ *
+ * true = 插件不碰统计：
+ *   · mpBindStatsTrigger 不劫持点击（官方 DialogPill 的 onClick 才能开它自己的弹层）
+ *   · processStatsLine   不改写药丸文案（不紧排、不降档、不砍 tok、不缩「缓存命中」），
+ *                        顺带彻底断掉「写 DOM → observer → 再写」那条死循环路径
+ * 官方原版形态：药丸「{turns} 轮 {steps} 步 · {tps} tok/s」「{total} tok · 缓存命中 {n}%」，
+ * 弹层标题带图标 + 右侧数值，正文 dl 行；溢出交给官方 ellipsis + onlyWhenClipped tooltip。
+ *
+ * false = 回到插件旧行为（自绘 mp-stats 弹层 + 文案降档），仅作回退用。
+ */
+const MP_STATS_ORIGINAL = true;
+
 function mpBindStatsTrigger(el) {
+if (MP_STATS_ORIGINAL) return;  // vc188：不劫持点击
 if (!el || el.dataset.mpBound === "1") return;
 el.dataset.mpBound = "1";
 el.dataset.mpKind = (el.getAttribute("data-composer-stat") || "").toLowerCase();
@@ -1856,6 +1871,7 @@ window.__mpTrajTimer = setInterval(mpSweepTrajectory, 1500);
 setTimeout(mpSweepTrajectory, 800);
 }
 		function processStatsLine() {
+if (MP_STATS_ORIGINAL) return;  // vc188：不改写药丸文案（官方原样 + ellipsis + tooltip）
 			if (!mpIsMobile()) return; // 修复 40：仅移动端；桌面端完全走官方
 			// ⚠️⚠️ **修复 65：官方换过 DOM 结构，旧选择器已全部失配。**
 			//
