@@ -76,44 +76,6 @@ window.__ModuleLoader__.load({
   box-shadow: none !important;
 }
 
-/* vc157（E）：tabs 行宽度兜底
-   上游按 floor((行宽-48)/120) 算能露几个 tab；这行被我们推到屏幕外后用内容宽 360px
-   → 只能露 2 个，第三个（轨迹/上下文…）被挤进 moreTabs 且那个⋯也跟着飞走。
-   把这一行的宽度强制撑到 720px（(720-48)/120=5）→ 有几个视图就露几个。 */
-[data-mobile] div:has(> [data-conversation-tabs]) {
-  width: 720px !important;
-  min-width: 720px !important;
-}
-
-/* 1b. 隐藏「此主机没有可用的桌面…」提示（span），保留 host===error 的重试条（div） */
-[data-mobile] span.nyYjTG_hostStatus {
-  display: none !important;
-}
-.mp-deliv-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.mp-deliv-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 24px;
-  padding: 0 8px;
-  border-radius: 6px;
-  border: 0.5px solid var(--dsw-alias-border-l2, rgba(128,128,128,0.28));
-  background: var(--dsw-alias-bg-layer-2, rgba(128,128,128,0.08));
-  color: var(--dsw-alias-label-primary, inherit);
-  font-size: 11px;
-  line-height: 16px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.mp-deliv-btn:disabled {
-  opacity: 0.55;
-  cursor: wait;
-}
-
 /* 2. 消息操作栏：隐藏点赞/有问题反馈按钮（保留 复制/分支/时间/用时） */
 [data-mobile] button[aria-label="好的回答"],
 [data-mobile] button[aria-label="有问题的回答"] {
@@ -11823,241 +11785,6 @@ function mpViewsMoreActions(props) {
 	return h("div", { className: "mp-views-menu-list" }, rows);
 }
 
-function mpDeliverablesFileActions(props) {
-	var R = mpPrivReact;
-	if (!R) return null;
-	var h = R.createElement;
-	var useState = R.useState;
-	var bridge = typeof window !== "undefined" ? window.DSHAndroid : null;
-	if (!bridge || typeof bridge.openPresentedFile !== "function") return null;
-	var actionUrl = props && props.actionUrl;
-	if (!actionUrl || typeof actionUrl !== "string") return null;
-	var statePair = useState(false);
-	var busy = statePair[0];
-	var setBusy = statePair[1];
-	// available === true 表示宿主半已把 open-in-app 接上（用手机应用打开），
-	// 它自己会渲染主按钮 —— 这里只补「保存」，避免两个「打开」并排。
-	var hasUpstreamOpen = props && props.available === true;
-
-	var runMode = function (mode, ev) {
-		if (ev && ev.stopPropagation) ev.stopPropagation();
-		if (ev && ev.preventDefault) ev.preventDefault();
-		if (busy) return;
-		var parsed;
-		try {
-			var u = new URL(actionUrl, location.href);
-			var pathname = u.pathname || "";
-			var kind = pathname.indexOf("changes.open") >= 0 ? "changes"
-				: pathname.indexOf("present.open") >= 0 ? "present" : "";
-			var sessionId = u.searchParams.get("sessionId") || "";
-			var seq = Number(u.searchParams.get("seq"));
-			var index = Number(u.searchParams.get("index"));
-			if (!kind || !sessionId || !isFinite(seq) || !isFinite(index)) return;
-			parsed = { kind: kind, sessionId: sessionId, seq: seq, index: index };
-		} catch (e) {
-			return;
-		}
-		setBusy(true);
-		fetch("/api/dsh-android/present-ticket", {
-			method: "POST",
-			credentials: "include",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify(parsed),
-		})
-			.then(function (resp) {
-				if (!resp.ok) throw new Error("HTTP " + resp.status);
-				return resp.json();
-			})
-			.then(function (data) {
-				if (!data || !data.ticket) throw new Error("missing ticket");
-				var rel = "/__dsh_android_mobile/present-file?ticket=" + encodeURIComponent(data.ticket);
-				bridge.openPresentedFile(rel, String(data.filename || "dsh-file"), mode);
-			})
-			.catch(function (err) {
-				console.warn("[dsh-android-mobile] openPresentedFile failed:", err && (err.message || err));
-			})
-			.finally(function () {
-				setBusy(false);
-			});
-	};
-
-	return h("span", {
-		className: "mp-deliv-actions",
-		onClick: function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); },
-	},
-		hasUpstreamOpen ? null : h("button", {
-			type: "button",
-			className: "mp-deliv-btn",
-			disabled: busy,
-			onClick: function (ev) { runMode("open", ev); },
-		}, "打开"),
-		h("button", {
-			type: "button",
-			className: "mp-deliv-btn",
-			disabled: busy,
-			onClick: function (ev) { runMode("save", ev); },
-		}, "保存")
-	);
-}
-
-/**
- * 工作区文件右键菜单：用手机应用打开 / 显示文件位置。
- *
- * 为什么不用 @deepseek-ai/dsh-client-ui-open-in-app 那两项：
- * 它的可用性判据是 `paths.desktop`，而那个快照只在页面加载时算一次
- * （`load(){ this.loading ??= this.run() }`）。引擎重启后页面必然**先于**
- * sessionController 被 wrap 加载，于是 available 永远 false，那两项永远灰。
- *
- * 这里自己发一次 POST /api/dsh-android/open-path 换 ticket，再交给原生：
- *   open   → /sdcard 走 FileProvider 授权后 ACTION_VIEW
- *   reveal → present-file 回 JSON {reveal: dir}，原生拉起文件管理器
- */
-function mpOpenPathNative(sessionId, path, action) {
-	var bridge = typeof window !== 'undefined' ? window.DSHAndroid : null;
-	if (!bridge || typeof bridge.openPresentedFile !== 'function') {
-		return Promise.resolve();
-	}
-	return fetch('/api/dsh-android/open-path', {
-		method: 'POST',
-		credentials: 'include',
-		headers: { 'content-type': 'application/json' },
-		body: JSON.stringify({ sessionId: String(sessionId), path: String(path), action: String(action) }),
-	})
-		.then(function (resp) {
-			if (!resp.ok) throw new Error('HTTP ' + resp.status);
-			return resp.json();
-		})
-		.then(function (data) {
-			if (!data || !data.ticket) throw new Error('missing ticket');
-			var rel = '/__dsh_android_mobile/present-file?ticket=' + encodeURIComponent(data.ticket);
-			var mode = action === 'reveal' ? 'reveal' : action === 'save' ? 'save' : 'open';
-			bridge.openPresentedFile(rel, String(data.filename || 'dsh-file'), mode);
-		})
-		.catch(function (err) {
-			console.warn('[dsh-android-mobile] open-path 失败:', err && (err.message || err));
-		});
-}
-
-function mpInstallAndroidFileMenu(ctx) {
-	if (typeof window === 'undefined') return;
-	var bridge = window.DSHAndroid;
-	if (!bridge || typeof bridge.openPresentedFile !== 'function') return;
-	try {
-		ctx.inject(['contextMenus', 'remote.workspaceFiles'], function (scope) {
-			scope.effect(function () {
-				return scope.contextMenus.register({
-					id: 'dsh-android-native-open',
-					target: 'file',
-					// open-in-app 用 order:100；这里排在它前面，用户先看到能用的那几项。
-					order: 150,
-					resolve: function (target, signal) {
-						var sessionId = target && target.sessionId;
-						var path = target && target.path;
-						if (!sessionId || !path) return [];
-						// ✅ vc156：撤掉 vc154 的 stat 门。
-						//   这项改成**永远同步返回**：任何时刻长按都在这张菜单里。
-						//   上游 open-in-app 的 resolve 由 index.js 的热补丁兜住（失败时给灰占位），
-						//   file-actions 本来就 try/catch，所以七项数量恒定。
-						return [
-									{
-										id: 'dsh-android-open',
-										label: '用手机应用打开',
-										icon: { key: 'open-in-app.application' },
-										run: function () { return mpOpenPathNative(sessionId, path, 'open'); },
-									},
-									{
-										id: 'dsh-android-reveal',
-										label: '显示文件位置',
-										icon: { key: 'open-in-app.reveal' },
-										run: function () { return mpOpenPathNative(sessionId, path, 'reveal'); },
-									},
-									{
-										// 上游为了「有另存为就不给下载」，非图片文件只会出现「另存为…」。
-										// 手机上两者都该有：这里自己补一个直接落盘的。
-										id: 'dsh-android-download',
-										label: '下载',
-										icon: { key: 'file-actions.download' },
-										failureLabel: '保存失败，请重试',
-										run: function () { return mpOpenPathNative(sessionId, path, 'save'); },
-									},
-								];
-					},
-				}, 'dsh-android-mobile: 文件右键（原生打开）');
-			});
-		});
-	} catch (e) {
-		console.warn('[dsh-android-mobile] 注册文件右键失败:', e && (e.stack || e.message || e));
-	}
-}
-
-/**
- * 把 open-in-app 那两个「灰着但名字一样」的项藏掉，避免和上面两项重名并存。
- *
- * 只处理 `aria-disabled="true"` 的节点：哪天上游真的能用了（不再是灰的），
- * 这段就不会误伤它。
- */
-function mpHideGreyNativeItems() {
-	if (typeof window === 'undefined' || window.__mpGreyHide) return;
-	window.__mpGreyHide = true;
-	var NAMES = [
-		'在文件夹显示', '显示文件位置',
-		'使用默认应用打开',
-		'Show in folder', 'Reveal in folder',
-		'Open in default application',
-	];
-	var sweep = function () {
-		var nodes;
-		try {
-			nodes = document.querySelectorAll('[role="menuitem"],[role="option"]');
-		} catch (e) {
-			return;
-		}
-		for (var i = 0; i < nodes.length; i++) {
-			var el = nodes[i];
-			if (el.dataset && el.dataset.mpGreyHidden) continue;
-			var text = (el.textContent || '').trim();
-			if (NAMES.indexOf(text) < 0) continue;
-			var grey = el.getAttribute('aria-disabled') === 'true'
-				|| el.hasAttribute('disabled')
-				|| el.classList.contains('disabled');
-			if (!grey) continue;
-			el.style.setProperty('display', 'none', 'important');
-			if (el.dataset) el.dataset.mpGreyHidden = '1';
-		}
-	};
-	try {
-		new MutationObserver(sweep).observe(document.documentElement, { childList: true, subtree: true });
-	} catch (e) { /* 老内核：退化成定时清扫 */ }
-	sweep();
-	setInterval(sweep, 600);
-}
-
-
-function mpRegisterDeliverablesActions(ctx) {
-	if (mpPrivReact === null) {
-		try { mpPrivReact = require("react"); } catch (e) { mpPrivReact = null; }
-	}
-	if (!mpPrivReact) return;
-	try {
-		ctx.inject(["slots"], function (scope) {
-			scope.slots.inject("deliverables.file.actions", function () {
-				return scope.slots.register({
-					name: "deliverables.file.actions",
-					id: "dsh-android-deliverables-open",
-				}, mpDeliverablesFileActions);
-			});
-			scope.slots.inject("deliverables.review.file.actions", function () {
-				return scope.slots.register({
-					name: "deliverables.review.file.actions",
-					id: "dsh-android-review-open",
-				}, mpDeliverablesFileActions);
-			});
-		});
-	} catch (e) {
-		console.warn("[dsh-android-mobile] 注册交付文件按钮失败:", e && (e.stack || e.message || e));
-	}
-}
-
 function mpRegisterViewsMore(ctx) {
 	if (mpPrivReact === null) {
 		try { mpPrivReact = require("react"); } catch (e) { mpPrivReact = null; }
@@ -12079,11 +11806,19 @@ function mpRegisterViewsMore(ctx) {
    主人只要插件那两行，这里按文本精确匹配把视图行藏掉，并收拾空掉的分隔线。 */
 function mpTrimViewsMenu(menu) {
 	if (!menu || menu.__mpTrimmed === "3") return;
+	/* ── R3 硬保护（vc149 基线行为：⋯ 弹层里的「对话 ⇄ 轨迹」切换项必须常驻）──────
+	   本插件在 ⋯ 菜单里注入的那一项是 div[data-mp-item="view-switch"] > button[role=menuitem]
+	   （见 mpInjectTraceItem，5482 行）。它才是「对话⇄轨迹」的切换入口：
+	   在对话视图显示「轨迹」，在轨迹视图显示「对话」，点一下即切过去。
+	   这里按**属性**精确保护它（而不是按文案），官方视图行仍按 VIEWS 处理，
+	   以免将来选择器命中时菜单里出现「官方对话行 + 官方轨迹行 + 切换项」三重重复。
+	   这是本章唯一允许的改动，见 method4-presented-file-open-plan.md 第六章。 */
 	const VIEWS = ["对话", "轨迹", "会话层级"];
 	const rows = Array.prototype.slice.call(menu.querySelectorAll("[role=menuitem],button,a,li"));
 	let hidden = 0;
 	for (const el of rows) {
 		const tx = (el.textContent || "").replace(/\s+/g, "");
+		if (el.closest && el.closest('[data-mp-item="view-switch"]')) continue;   /* R3 硬保护：切换项永不可藏 */
 		if (VIEWS.indexOf(tx) < 0) continue;
 		el.style.setProperty("display", "none", "important");
 		el.setAttribute("data-mp-hidden", "1");
@@ -12106,6 +11841,526 @@ function mpTrimViewsMenu(menu) {
 		if (!visible && !ownText) c.style.setProperty("display", "none", "important");
 	});
 	menu.__mpTrimmed = hidden > 0 ? "3" : "";
+}
+
+/* R3 兜底恢复（独立函数，不改动任何既有逻辑）：
+   历史版本可能已经把「对话 ⇄ 轨迹」切换项藏掉（data-mp-hidden="1" + display:none），
+   这里在启动后跑一次，只把这一项放回来（官方视图行不碰）。只跑一次，不进入稳态循环。 */
+function mpRestoreR3ViewItems() {
+	if (window.__mpR3Restored) return;
+	window.__mpR3Restored = 1;
+	try {
+		Array.prototype.slice.call(document.querySelectorAll('[data-mp-hidden="1"]')).forEach((el) => {
+			if (!el.closest || !el.closest('[data-mp-item="view-switch"]')) return;
+			el.style.removeProperty("display");
+			el.removeAttribute("data-mp-hidden");
+		});
+	} catch (e) { /* 纯兜底，静默 */ }
+}
+
+/* ══ R1 v3｜文件菜单七项合并（2026-12-06 修订）══════════════════════════════════
+   v2 失败原因（真机诊断实证）：
+     ctx.contextMenus 不是 MenuRegistry 本体，而是 context-menu 包手搓的门面：
+       { active, registeredKinds, register, resolve, notify, close, open }
+     内部 `registry = new MenuRegistry(...)` 只在闭包里，providers 无法从外部触达。
+
+   v3 改为在门面上做两处 hook（门面是普通对象字面量，属性可替换）：
+
+     A) reg.register → 包装后再转交
+        上游 provider 的 resolve 是 `(t,s)=>input.resolve(t.value,s)`，闭包**动态读** input.resolve，
+        所以改 input.resolve 立即生效（对"本插件之后注册"的 provider 有效）。
+
+     B) reg.resolve → 包装返回的 handle
+        handle = { source, dispose, ready, select }
+        source 是快照 store（内部 refresh() 就靠 source.set 更新）→ 若 set 可用，
+        直接把它纠正成固定 7 项；菜单渲染走同一条路，样式天然一致。
+        id 一律保留原样（`<providerId>/<actionId>`），点击分发不受影响。
+
+   仍然不碰 views / ⋯ 任何代码。                                                    */
+
+const MP_FM3_IDS = ["sidebar", "float", "reveal", "open", "copyPath", "download", "saveAs"];
+const MP_FM3_LABELS = {
+	sidebar: "在侧边栏打开",
+	float: "在浮窗中打开",
+	reveal: "分享",
+	open: "用手机应用打开",
+	copyPath: "复制文件路径",
+	download: "下载",
+	saveAs: "另存为",
+};
+/* 占位项的图标 key。
+     上游已注册（原样引用）：open-in-app.sidebar / float / reveal / copy / application
+                             file-actions.download / save
+     自注册（本插件 mpRegisterShareIcon 里注册 slot）：dsh-android.share —— 纸飞机（send）
+     上游没有 send/share 类图标 key，③「分享」必须自己画。 */
+const MP_FM3_ICONS = {
+	sidebar: "open-in-app.sidebar",
+	float: "open-in-app.float",
+	reveal: "dsh-android.share",
+	open: "open-in-app.application",
+	copyPath: "open-in-app.copy",
+	download: "file-actions.download",
+	saveAs: "file-actions.save",
+};
+
+/* ③「分享」的纸飞机图标。
+   上游 contextMenu.icon slot 只注册了 reveal / copy / sidebar / float / application /
+   download / save，没有 send / share 类 key —— 所以本插件自己注册一个
+   `dsh-android.share`，组件用 React.createElement 手画 24×24 线条 SVG（与上游
+   outline 图标同风格，currentColor 跟随主题）。
+   注册失败（上游换 slot API）只影响图标位，菜单本身照常。 */
+let mpShareIconComp = null;
+function mpBuildShareIcon() {
+	if (mpShareIconComp) return mpShareIconComp;
+	if (mpPrivReact === null) {
+		try { mpPrivReact = require("react"); } catch (e) { mpPrivReact = null; }
+	}
+	const React = mpPrivReact;
+	if (!React || typeof React.createElement !== "function") return null;
+	const Svg = React.createElement.bind(React);
+	function DshShareIcon(props) {
+		const size = (props && (props.size || props.width)) || 16;
+		return Svg("svg", {
+			xmlns: "http://www.w3.org/2000/svg",
+			width: size,
+			height: size,
+			viewBox: "0 0 24 24",
+			fill: "none",
+			stroke: "currentColor",
+			strokeWidth: 1.8,
+			strokeLinecap: "round",
+			strokeLinejoin: "round",
+			"aria-hidden": "true",
+			focusable: "false",
+		},
+			/* 纸飞机机身 */
+			Svg("path", { d: "M3.4 11.15 20.25 3.6a.55.55 0 0 1 .73.73L13.43 21.2a.55.55 0 0 1-1.02-.09l-2.04-5.73-5.73-2.04a.55.55 0 0 1-.09-1.02Z" }),
+			/* 折叠线（机身到翼根） */
+			Svg("path", { d: "m10.4 15.35 4.5-4.5" }),
+		);
+	}
+	DshShareIcon.displayName = "DshShareIcon";
+	mpShareIconComp = DshShareIcon;
+	return mpShareIconComp;
+}
+function mpRegisterShareIcon(ctx) {
+	const Comp = mpBuildShareIcon();
+	if (!Comp) return false;
+	try {
+		ctx.inject(["slots"], (scope) => {
+			scope.slots.inject("contextMenu.icon", () => scope.slots.register({
+				name: "contextMenu.icon",
+				key: "dsh-android.share",
+			}, Comp));
+		});
+		return true;
+	} catch (e) {
+		try {
+			const b = window.DSHAndroid;
+			if (b && typeof b.pageDiag === "function") b.pageDiag("[R1v3] 纸飞机图标注册失败: " + (e && (e.message || e)));
+		} catch (e2) { /* 静默 */ }
+		return false;
+	}
+}
+
+/* ── presented 块里「桌面不可用」提示的隐藏 ────────────────────────────────
+   文案（实测出现在 presented 工具块的说明层，位于「Presented / <路径>」与文件卡之间）：
+     此主机没有可用的桌面，无法使用外部程序打开文件或文件夹；文件仍可在侧边栏预览
+   英文界面同款：… no desktop available … preview … sidebar
+
+   定位结论（这些都试过，全部未命中，所以只能做渲染层隐藏）：
+     · 本插件 client.js            ✗
+     · 源码树 / APK 内 mobile-ui.zip ✗
+     · 设备 files/home/.dsh 全量     ✗
+     · @deepseek-ai/dsh-tool-present（两版，lib + locale）✗
+   它由引擎 web 前端在渲染时拼出，改源头会被下次出包覆盖。
+
+   安全性（三条硬约束）：
+     1. 必须**双条件同时命中**（中文：没有可用的桌面 + 侧边栏预览；英文：no desktop + sidebar），
+        单条件绝不动作 —— 正常消息里出现「桌面」两个字不会被误伤。
+     2. 只动「自己含这句文本、且没有更深命中后代」的最内层元素，display:none !important，
+        并打 data-mp-notice="hidden" 标记防重复。
+     3. 纯外观，异常静默；不碰工具块结构、不碰文件卡、不碰长按菜单。 */
+const MP_NOTICE_ZH = ["没有可用的桌面", "侧边栏预览"];
+const MP_NOTICE_EN = ["no desktop", "sidebar"];
+function mpIsDesktopNotice(text) {
+	if (!text || text.length > 300) return false;   /* 只可能是短句，长文本直接放过 */
+	if (MP_NOTICE_ZH[0] && text.indexOf(MP_NOTICE_ZH[0]) >= 0 && text.indexOf(MP_NOTICE_ZH[1]) >= 0) return true;
+	const s = String(text).toLowerCase();
+	if (s.indexOf(MP_NOTICE_EN[0]) >= 0 && s.indexOf(MP_NOTICE_EN[1]) >= 0) {
+		return /preview|cannot|can't|unable/.test(s);
+	}
+	return false;
+}
+function mpHideDesktopNoticeOnce() {
+	let hits = null;
+	try {
+		hits = Array.prototype.filter.call(
+			document.querySelectorAll("p,div,span,li,blockquote,section,article,em"),
+			(el) => {
+				try { return el.isConnected && mpIsDesktopNotice((el.textContent || "").trim()); }
+				catch (e) { return false; }
+			},
+		);
+	} catch (e) { return 0; }
+	if (!hits || !hits.length) return 0;
+	let n = 0;
+	for (const el of hits) {
+		try {
+			if (el.getAttribute("data-mp-notice") === "hidden") continue;
+			/* 若还有更深层的命中元素在本元素内，交给那一层去藏（避免整块气泡被藏掉）。 */
+			if (hits.some((o) => o !== el && el.contains(o))) continue;
+			el.setAttribute("data-mp-notice", "hidden");
+			el.style.setProperty("display", "none", "important");
+			n++;
+		} catch (e) { /* 静默 */ }
+	}
+	return n;
+}
+let mpNoticeObserver = null;
+function mpInstallDesktopNoticeHider() {
+	const run = () => { try { mpHideDesktopNoticeOnce(); } catch (e) { /* 纯外观，静默 */ } };
+	run();
+	if (mpNoticeObserver) return;
+	try {
+		let queued = false;
+		mpNoticeObserver = new MutationObserver(() => {
+			if (queued) return;
+			queued = true;
+			const fire = () => { queued = false; run(); };
+			if (typeof requestAnimationFrame === "function") requestAnimationFrame(fire);
+			else setTimeout(fire, 60);
+		});
+		mpNoticeObserver.observe(document.documentElement, {
+			childList: true, subtree: true, characterData: true,
+		});
+	} catch (e) { /* 静默 */ }
+}
+
+let mpFm3Ctx = null;
+let mpFm3LastTarget = null;
+
+function mpFm3Notify(text) {
+	try {
+		const cm = mpFm3Ctx && mpFm3Ctx.contextMenus;
+		if (cm && typeof cm.notify === "function") cm.notify(text, true);
+	} catch (e) { /* 静默 */ }
+}
+
+/* ③④⑥⑦ 的行为绑定：只在「壳里有桥」时解锁；没桥就保持上游的 disabled
+   （灰着比点了没反应好）。桥清单：
+     saveLocalFile(url,name) / saveLocalFileAs(url,name) / openLocalFile(path) / openLocalFileChooser(path) */
+function patchAction(item, key) {
+	const b = window.DSHAndroid;
+	if (!b) return;
+	/* 解锁判据：优先读壳里的能力探针 localFileBridgeState()（默认全 false），
+	   没有再退回 typeof 猜测 —— 避免"解锁了但点了没反应"。 */
+	let cap = null;
+	try {
+		const raw = typeof b.localFileBridgeState === "function" ? b.localFileBridgeState() : null;
+		cap = raw ? JSON.parse(String(raw)) : null;
+	} catch (e) { cap = null; }
+	const ok = cap ? {
+		reveal: !!cap.share,
+		open: !!cap.open,
+		download: !!cap.save,
+		saveAs: !!cap.saveAs,
+	}[key] : {
+		reveal: typeof b.shareLocalFile === "function",
+		open: typeof b.openLocalFile === "function",
+		download: typeof b.saveLocalFile === "function",
+		saveAs: typeof b.saveLocalFileAs === "function",
+	}[key];
+	if (!ok) return;
+	item.disabled = false;
+	item.run = function () {
+		const t = mpFm3LastTarget;
+		if (!t || !t.path) return;
+		const name = String(t.path).split("/").pop() || "file";
+		const withPath = function (cb) {
+			try {
+				/* 不用 inject 声明 remote.workspaceFiles（会把整个插件卡在等依赖上），
+				   改走 ctx.get('remote') 运行时取；取不到就退回相对 path。 */
+				let wf = null;
+				try {
+					const svc = mpFm3Ctx && typeof mpFm3Ctx.get === "function" ? mpFm3Ctx.get("remote") : null;
+					wf = svc && svc.workspaceFiles ? svc.workspaceFiles : null;
+					if (!wf && mpFm3Ctx && mpFm3Ctx.remote) wf = mpFm3Ctx.remote.workspaceFiles || null;
+				} catch (e2) { wf = null; }
+				if (wf && typeof wf.stat === "function" && t.sessionId) {
+					Promise.resolve(wf.stat(t.sessionId, t.path)).then(function (r) {
+						const ap = r && r.ok && r.value ? r.value.absolutePath : null;
+						cb(ap ? ("dsh-resource://file/" + ap) : t.path, ap);
+					}).catch(function () { cb(t.path, null); });
+					return;
+				}
+			} catch (e) { /* 静默 */ }
+			cb(t.path, null);
+		};
+		withPath(function (url, ap) {
+			try {
+				if (key === "saveAs") {
+					const started = b.saveLocalFileAs(url, name);
+					mpFm3Notify(started ? "请选择「另存为」位置" : "另存为无法启动");
+					return;
+				}
+				if (key === "download") {
+					const p = b.saveLocalFile(url, name);
+					mpFm3Notify(p ? ("已保存：" + p) : "保存失败");
+					return;
+				}
+				/* ④「用手机应用打开」：直接对**工作区原文件**签 content:// → ACTION_VIEW，
+				   弹系统「打开方式 / 选择应用」面板。
+				   绝不复制到 Download（那是⑥的事），绝不走 ACTION_SEND（那是③的事）。 */
+				if (key === "open") {
+					const target = ap || (typeof b.localFileAbsPath === "function" ? b.localFileAbsPath(url) : null) || url;
+					const done = typeof b.openLocalFile === "function" ? b.openLocalFile(target) : false;
+					if (!done) mpFm3Notify("没有可打开该文件的应用");
+					return;
+				}
+				/* ③「分享」：直接对**工作区原文件**签 content:// → ACTION_SEND，
+				   弹系统「分享」面板。同样不复制。 */
+				if (key === "reveal") {
+					if (typeof b.shareLocalFile !== "function") { mpFm3Notify("分享通道未就绪（需 vc163 壳）"); return; }
+					const shared = b.shareLocalFile(url, name);
+					if (!shared) mpFm3Notify("分享失败");
+					return;
+				}
+			} catch (e) { mpFm3Notify("操作失败：" + (e && (e.message || e))); }
+		});
+	};
+}
+
+function mpFileMenuMergeV3(ctx) {
+	const diag = (m) => { try { window.DSHAndroid && window.DSHAndroid.pageDiag("[R1v3] " + m); } catch (e) {} };
+	const reg = ctx && ctx.contextMenus;
+	if (!reg) { diag("没有 ctx.contextMenus"); return false; }
+	if (reg.__mpFm3) return false;
+	reg.__mpFm3 = 1;
+	mpFm3Ctx = ctx;
+	/* ③「分享」的自注册纸飞机图标（上游没有 send/share 类 key） */
+	try {
+		const iconOk = mpRegisterShareIcon(ctx);
+		diag("纸飞机图标 slot=" + (iconOk ? "ok" : "skip"));
+	} catch (e) { diag("纸飞机图标异常: " + (e && e.message)); }
+
+	const keyOf = (it) => {
+		const parts = String((it && it.id) || "").split("/");
+		return parts[parts.length - 1];
+	};
+	const normalize = (list, ids) => {
+		const keys = ids || MP_FM3_IDS;
+		const map = {};
+		for (const it of (list || [])) {
+			if (it && it.id) map[keyOf(it)] = it;
+		}
+		return keys.map((key) => {
+			const src = map[key];
+			if (src) {
+				const copy = Object.assign({}, src);
+				copy.label = MP_FM3_LABELS[key];
+				/* 图标强制按 MP_FM3_ICONS 覆盖：③ 来自上游 reveal，自带的是「文件夹」图标，
+				   必须换成我们自注册的纸飞机 dsh-android.share；④ 上游的「默认应用」图标
+				   也统一换成 open-in-app.application。 */
+				if (MP_FM3_ICONS[key]) {
+					const base = copy.icon && typeof copy.icon === "object" ? copy.icon : {};
+					copy.icon = Object.assign({}, base, { key: MP_FM3_ICONS[key] });
+				}
+				patchAction(copy, key);   /* ③④⑥⑦：桥在就解锁并接桥，桥不在保持上游的灰 */
+				return copy;
+			}
+			const ph = {
+				id: "dsh-android-file-menu/" + key,
+				label: MP_FM3_LABELS[key],
+				icon: { key: MP_FM3_ICONS[key] },
+				disabled: true,
+			};
+			/* 占位项也必须挂行为 —— ⑦「另存为」上游压根不返回（file-actions 在
+			   Android 上 canSaveAs=false），它永远走这条分支。不调 patchAction
+			   的话，即使壳里 saveLocalFileAs 可用，这一项也会永远灰着点不动。 */
+			patchAction(ph, key);
+			return ph;
+		});
+	};
+	const wrapInput = (input) => {
+		if (!input || input.target !== "file") return input;
+		if (input.id !== "open-in-app.file" && input.id !== "file-actions.file") return input;
+		if (input.__mpFm3) return input;
+		input.__mpFm3 = 1;
+		/* 分工：open-in-app.file 出 ①–⑤，file-actions.file 出 ⑥⑦
+		   —— 否则两个 provider 各返 7 项，菜单会变 14 项 */
+		const ids = input.id === "open-in-app.file" ? MP_FM3_IDS.slice(0, 5) : MP_FM3_IDS.slice(5);
+		const orig = input.resolve;
+		input.resolve = function (tv, signal) {
+			mpFm3LastTarget = tv;   /* 记下本次 {sessionId,path}，供 ③④⑥⑦ 的 run 使用 */
+			try {
+				const r = orig(tv, signal);
+				if (r && typeof r.then === "function") {
+					return r.then(function (v) { return normalize(v, ids); }).catch(function () { return normalize(null, ids); });
+				}
+				return normalize(r, ids);
+			} catch (e) { return normalize(null, ids); }
+		};
+		return input;
+	};
+	const patchHandle = (handle, target) => {
+		if (!handle || !target || target.kind !== "file") return;
+		const src = handle.source;
+		if (!src) { diag("handle 没有 source；keys=" + Object.keys(handle).join(",")); return; }
+		if (typeof src.set !== "function") {
+			diag("source 没有 set；source.keys=" + Object.keys(src || {}).join(","));
+			return;
+		}
+		let busy = false;
+		const fix = () => {
+			if (busy) return;
+			busy = true;
+			try {
+				const cur = typeof src.getSnapshot === "function" ? src.getSnapshot() : null;
+				const fixed = normalize(cur);
+				src.set(fixed);
+				if (!window.__mpFm3Logged) {
+					window.__mpFm3Logged = 1;
+					diag("已纠正：原 " + (cur ? cur.length : 0) + " 项 → " + fixed.length + " 项");
+				}
+			} catch (e) { diag("fix 失败: " + (e && e.message)); } finally { busy = false; }
+		};
+		try {
+			if (typeof src.subscribe === "function") src.subscribe(() => fix());
+		} catch (e) { /* 静默 */ }
+		try { Promise.resolve(handle.ready).then(fix).catch(() => fix()); } catch (e) { fix(); }
+	};
+
+	/* A) hook register */
+	try {
+		const origRegister = reg.register;
+		reg.register = function (input) {
+			try { wrapInput(input); } catch (e) { /* 静默 */ }
+			return origRegister.call(reg, input);
+		};
+		diag("register hook ok");
+	} catch (e) { diag("hook register 失败: " + (e && e.message)); }
+
+	/* B) hook resolve */
+	try {
+		const origResolve = reg.resolve;
+		reg.resolve = function (target) {
+			const handle = origResolve.call(reg, target);
+			try { patchHandle(handle, target); } catch (e) { diag("patchHandle 异常: " + (e && e.message)); }
+			return handle;
+		};
+		diag("resolve hook ok");
+	} catch (e) { diag("hook resolve 失败: " + (e && e.message)); }
+
+	/* C) 已注册的 provider 补漏：registeredKinds 里出现 file 说明上游至少注册过，
+	      但 input 已不可达 —— 交给 B 的 resolve hook 兜底（每一次打开菜单都会纠正）。 */
+	try {
+		const kinds = reg.registeredKinds;
+		const snap = kinds && typeof kinds.getSnapshot === "function" ? kinds.getSnapshot() : null;
+		diag("kinds=" + (snap ? snap.join(",") : String(kinds)));
+	} catch (e) { /* 静默 */ }
+	return true;
+}
+
+/* ══ R1 v2（已停用，仅留档；现行实现是上面的 v3）═══════════════════════════════════
+   目标：一个弹窗、恒 7 项、同一组件样式、顺序固定 ①…⑦。
+   做法（不新增 provider —— 那会变成两个来源、两套样式）：
+   把上游两个 target='file' 的 provider 的 resolve 包一层，把各自产出归一化成固定形态：
+
+     open-in-app.file   (order 100) → ①sidebar ②float ③reveal ④open ⑤copyPath
+     file-actions.file  (order 200) → ⑥download ⑦saveAs
+
+   · 缺项 → disabled 占位（绝不消失）
+   · 异常 / Promise reject / 超时 → 同样返回完整占位，避免 MenuRegistry.failed() 把整批丢掉
+   · ④「用手机应用打开」= 替换上游「使用默认应用打开」的文案，行为先复用上游 run
+   · 丢弃计划外的装饰项（copyImage / separatorBefore），保证 7 项长得一样
+
+   前提（已核对上游源码，`_archive/upstream/`）：
+   · MenuRegistry 的 `providers` 是公有字段，provider 是普通对象 {id,kind,order,resolve,…}
+   · register 入参 {id,target,order,observe,resolve(targetValue,signal)}
+   · 不碰 views / ⋯ 相关代码（见第六章禁改区）                                         */
+
+const MP_FILE_MENU_OPEN_IDS = ["sidebar", "float", "reveal", "open", "copyPath"];
+const MP_FILE_MENU_ACTION_IDS = ["download", "saveAs"];
+const MP_FILE_MENU_OPEN_LABELS = {
+	sidebar: "在侧边栏打开",
+	float: "在浮窗中打开",
+	reveal: "在文件夹显示",
+	open: "用手机应用打开",
+	copyPath: "复制文件路径",
+};
+const MP_FILE_MENU_ACTION_LABELS = { download: "下载", saveAs: "另存为" };
+
+function mpWrapFileMenuProviders(ctx) {
+	const diag = (m) => { try { window.DSHAndroid && window.DSHAndroid.pageDiag("[R1] " + m); } catch (e) {} };
+	const reg = ctx && ctx.contextMenus;
+	if (!reg) { diag("没有 ctx.contextMenus"); return false; }
+	if (!reg.providers) { diag("没有 providers；reg.keys=" + Object.keys(reg).slice(0, 12).join(",")); return false; }
+	if (reg.__mpFileMenuMerge) return false;
+	reg.__mpFileMenuMerge = 1;
+	diag("安装：providers.size=" + reg.providers.size);
+
+	const byId = (list) => {
+		const map = {};
+		for (const it of (list || [])) {
+			if (it && typeof it.id === "string") map[it.id] = it;
+		}
+		return map;
+	};
+	const normalize = (map, ids, labels) => ids.map((id) => {
+		const src = map[id];
+		const item = src ? Object.assign({}, src) : { id: id, disabled: true };
+		item.label = labels[id];
+		delete item.separatorBefore;
+		if (!src) { delete item.run; delete item.children; delete item.icon; }
+		return item;
+	});
+	const wrap = (provider) => {
+		if (!provider || provider.__mpFileMenuMerged) return;
+		provider.__mpFileMenuMerged = 1;
+		const orig = provider.resolve;
+		const finish = (raw) => {
+			const map = byId(raw);
+			return provider.id === "open-in-app.file"
+				? normalize(map, MP_FILE_MENU_OPEN_IDS, MP_FILE_MENU_OPEN_LABELS)
+				: normalize(map, MP_FILE_MENU_ACTION_IDS, MP_FILE_MENU_ACTION_LABELS);
+		};
+		provider.resolve = function (target, signal) {
+			try {
+				const r = orig.call(provider, target, signal);
+				if (r && typeof r.then === "function") {
+					return r.then(finish).catch(() => finish(null));
+				}
+				return finish(r);
+			} catch (e) {
+				return finish(null);
+			}
+		};
+	};
+	let reported = false;
+	const scan = () => {
+		let hit = 0;
+		const ids = [];
+		try {
+			reg.providers.forEach((p) => {
+				if (!p) return;
+				ids.push(String(p.id) + "/" + String(p.kind));
+				if (p.kind !== "file") return;
+				if (p.id !== "open-in-app.file" && p.id !== "file-actions.file") return;
+				wrap(p);
+				hit++;
+			});
+		} catch (e) { diag("scan 异常：" + (e && (e.message || e))); }
+		if (!reported) { reported = true; diag("scan: size=" + ids.length + " [" + ids.join(" ") + "] hit=" + hit); }
+		return hit;
+	};
+	scan();
+	let rounds = 0;
+	const timer = setInterval(() => {
+		try { scan(); } catch (e) { /* 静默 */ }
+		if (++rounds >= 20) clearInterval(timer);
+	}, 500);
+	return true;
 }
 
 /* 修复 30f：右上角 ⋯ 菜单（复制会话为 Markdown / 下载 Session 日志 / 反馈 / 轨迹 / 刷新）
@@ -12435,11 +12690,15 @@ if (!window.__mpHeaderMenuTimer) {
 			/* 修复 30c：注册 views.actions，让官方 ⋯ 及其「浏览更多插件 / 创建你的插件」
 			   菜单由官方渲染；官方按宽度裁 tab 的问题由「tabs 容器保持 360px 宽」解决。 */
 			mpRegisterViewsMore(ctx);
-			/* 卡片右侧的「保存 / ↗ / ⌄」整块由 div.nyYjTG_actions 隐藏，保存能力改走长按菜单的「下载 / 另存为…」。 */
-			// mpRegisterDeliverablesActions(ctx);
-			mpInstallAndroidFileMenu(ctx);
-			mpHideGreyNativeItems();
+			/* R1 v3：文件菜单七项合并 —— hook contextMenus 门面的 register / resolve */
+			try {
+				mpFileMenuMergeV3(ctx);
+			} catch (e) {
+				console.warn("[dsh-android-mobile] 文件菜单合并层安装失败:", e && (e.message || e));
+			}
 			mpInstallPendingTrust();   /* 修复 51：越早越好 */
+			/* presented 块里的「桌面不可用」提示：纯渲染层隐藏（见函数头的定位结论） */
+			try { mpInstallDesktopNoticeHider(); } catch (e) { /* 静默 */ }
 			mpWatchSessions(ctx);       /* 修复 51：等服务就绪 */
 			injectStyles();
 
@@ -12501,6 +12760,9 @@ if (!window.__mpHeaderMenuTimer) {
 			 * 这两件事成立就说明本插件的移动端适配已经挂好，界面可以交付了。 */
 			mpSignalUiReady();
 
+			/* R3 兜底：把可能被历史补丁藏掉的「对话 / 轨迹」放回来（只跑一次） */
+			window.setTimeout(mpRestoreR3ViewItems, 1200);
+
 			return () => {
 				mo.disconnect();
 				window.removeEventListener("resize", mpSyncSettings);
@@ -12551,7 +12813,7 @@ if (!window.__mpHeaderMenuTimer) {
 		 *   "inject = ["slots","locale","remote","remote.account","remote.session",…]"
 		 *   —— 少了那条点号的，"ctx.remote.account" 一定是 undefined。
 		 */
-		exports.inject = ["remote", "remote.account"];
+		exports.inject = ["remote", "remote.account", "contextMenus"];
 		return module.exports;
 	}
 });
@@ -12864,100 +13126,4 @@ setInterval(function () { sweep(document); }, 3000);
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
 else start();
-})();
-
-/* ── Android 原生保存桥 + 卡片按钮区隐藏 ────────────────────────────────
- *
- * 1) 为什么补 window.dshDesktop.fileActions
- *    @deepseek-ai/dsh-client-ui-file-actions 的 BrowserFileActions 构造函数读
- *    `window.dshDesktop?.fileActions`：有就走「桌面分支」，没有就退回浏览器分支
- *    `<a href="blob:..." download>`。Android WebView 不支持后者——点了完全无声，
- *    连 Toast 都没有，用户看到的就是「下载坏了」。
- *    补上这个服务后，菜单里的「下载」「另存为…」都会走我们的原生落盘。
- *
- * 2) 为什么藏 div.nyYjTG_actions
- *    卡片右侧那块「保存 / ↗ / ⌄」占一行还挤压描述文字；全部能力已经进长按菜单，
- *    这块就不再需要了。一条 CSS 盖掉，不改上游组件。
- */
-(function () {
-  if (window.__mpNativeSaveBridge) return;
-  window.__mpNativeSaveBridge = true;
-
-  function toBase64(buffer) {
-    var bytes = new Uint8Array(buffer);
-    var CHUNK = 0x8000;
-    var parts = '';
-    for (var i = 0; i < bytes.length; i += CHUNK) {
-      parts += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
-    }
-    return btoa(parts);
-  }
-
-  function nativeBridge() {
-    return typeof window !== 'undefined' ? window.DSHAndroid : null;
-  }
-
-  function save(option) {
-    var opt = option || {};
-    var name = opt.name || 'dsh-file';
-    var mime = opt.mediaType || '';
-    var mode = opt.mode === 'saveAs' ? 'saveAs' : 'download';
-    var bridge = nativeBridge();
-    if (!bridge || typeof bridge.savePresentedBytes !== 'function') {
-      return Promise.reject(new Error('native save unavailable'));
-    }
-    return fetch(opt.url, { credentials: 'include', referrerPolicy: 'no-referrer' })
-      .then(function (resp) {
-        if (!resp.ok) throw new Error('HTTP ' + resp.status);
-        return resp.arrayBuffer();
-      })
-      .then(function (buffer) {
-        var raw = bridge.savePresentedBytes(
-          toBase64(buffer),
-          String(name),
-          String(mime),
-          mode,
-        );
-        var data = {};
-        try { data = JSON.parse(String(raw || '{}')); } catch (_) { data = {}; }
-        if (data.status === 'error') throw new Error(data.message || '保存失败');
-        if (data.status === 'requested') return { status: 'requested' };
-        return { status: 'saved', path: data.path || '' };
-      });
-  }
-
-  window.dshDesktop = window.dshDesktop || {};
-  if (!window.dshDesktop.fileActions) {
-    window.dshDesktop.fileActions = { save: save };
-  }
-
-  // 1) 交付文件卡片右侧的按钮区（保存 / ↗ / ⌄）整块不要
-  // 2) 官方 onboarding（DesktopOnboarding）按桌面 1440 宽画的：正文 + 一副半透明的
-  //    「工作区窗口 / 会话列表 / Finder 侧栏」插图，全部 position:absolute。
-  //    手机 1080 宽时插图压住标题、右侧出界。窄屏把插图整组藏掉，正文改单列。
-  var CSS = [
-    'div.nyYjTG_actions{display:none !important}',
-    '@media (max-width:700px){',
-    '[class*="_welcomeArtwork"],[class*="_welcomeIllustration"],[class*="_creditIllustration"]',
-    '{display:none !important}',
-    '[class*="_welcome"]{position:static !important;display:block !important;',
-    'width:100% !important;max-width:100% !important;height:auto !important;',
-    'padding:16px !important;box-sizing:border-box !important;overflow:visible !important}',
-    '[class*="_heroDescription"],[class*="_subtitle"]{width:auto !important;',
-    'max-width:100% !important;text-align:left !important;margin-left:0 !important}',
-    '[class*="_welcome"] [class*="_start"],[class*="_primaryAction"]{width:100% !important;',
-    'max-width:none !important}',
-    '}',
-  ].join('\n');
-  function injectStyle() {
-    if (document.getElementById('mp-hide-card-actions')) return;
-    var el = document.createElement('style');
-    el.id = 'mp-hide-card-actions';
-    el.textContent = CSS;
-    (document.head || document.documentElement).appendChild(el);
-  }
-  injectStyle();
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', injectStyle, { once: true });
-  }
 })();

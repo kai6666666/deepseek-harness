@@ -1,32 +1,505 @@
 # 更新日志
+## [0.2.2-rc.5] — 2026-12-07（vc187：把 vc186 合回 main —— P3 进入发行线）
+vc=187
+### 内容
+vc187 的**代码树与 vc186 逐字节等价**，唯一目的是把发行线从 `main`（停在 vc157）拉回主干：
+`main` 直接接上 vc158 → vc186 的整条链（25 个文件、+2087/−1440），此后所有版本都从 main 出。
+### 相对 vc157 的功能累积（摘要）
+- **AI 浏览器面板化（P3 混合）**：工具 `open/read/click/type/screenshot/tabs/…` 全部走
+  `aiBrowserEnsurePane()`，落在右侧栏「AI 浏览器」tab；首次调用自动展开侧栏，
+  用户收起后不再强行弹出，WebView 在屏外继续渲染（后台可读可截图）；启动页入口仍全屏。
+- `aiBrowserDetachNow`（同帧 GONE + 清矩形）· `paneActive()` 用挂载标志 + 信任窗 ·
+  前端座位拆分 / 静默防抖 / 等 tab 栏就绪再显示 · install 阶段顶层 open-pane 监听。
+- README 新增「AI 浏览器：模型上网走右侧栏面板」一节（P3 行为表 + 日志对照 + I17~I19）。
+### 文档
+- plan §28（含追补终验 23:07–23:09 与 `_verify_vc186.sh`）、report §34/§35、progress §4.50。
+### 验证
+真机 versionCode=186/187 同一份树：C 启动页 `embedded=false`；①面板未开自动展开；
+②面板已开 `onScreen=true`；③收起后 `onScreen=false` 且侧栏保持收起；④屏外截图落盘；
+⑤屏外 `read` 取回 title/正文。六项全绿。
+## [0.2.2-rc.5] — 2026-12-07（vc186：顶层 open-pane 监听 —— 修 vc185「请前端打开 tab」没人接）
+vc=186
+### 现象（vc185 真机，22:23:53）
+```text
+面板未开时投 browser open：
+  工具请求面板：当前未挂载，请前端打开 tab
+  已请求前端打开侧栏「AI 浏览器」tab
+之后**什么都没有**（没有 layout、没有显示、侧栏也没展开）
+```
+### 根因
+前端把 `dsh:browser-open-pane` 的监听写在**组件 effect** 里 —— 而组件只在
+「该 tab 已挂载」时存在；面板没开时组件根本没挂载 ⇒ 事件没有听众 ⇒ 死锁。
+### 修法
+在插件 `install(ctx)` 阶段（组件挂载前）就注册顶层监听：
+```js
+ctx.inject(["sidebarRight"], (scope) => {
+  const onOpenPaneTop = () => { try { scope.sidebarRight.openTab(TAB_KIND); } catch (e) { console.warn(e); } };
+  window.addEventListener("dsh:browser-open-pane", onOpenPaneTop);
+  scope.effect(() => () => window.removeEventListener("dsh:browser-open-pane", onOpenPaneTop), "open-pane listener");
+});
+```
+组件内的监听保留为二道保险。
+## [0.2.2-rc.5] — 2026-12-07（vc185：工具改为「面板模式 + P3 混合策略」—— 不再抢全屏）
+vc=185
+### 需求（主人 #38）
+模型在 DSH 里调 browser 工具打开网页时，应该出现在**右侧栏面板的「AI 浏览器」**里，
+而不是全屏盖住界面；上网查询是「后台」在面板里的浏览器中进行。语义定为 **P3**：
+首次自动弹出面板（看得见），之后用户收起面板就不再强行弹，只在屏外后台操作。
+### 官方能力查证（deepseek-harness-dsh-v0.2.2-rc.5）
+```text
+docs/subsystems/sidebar-right.zh.md
+  · 导航控制器：openResource(address) / openTab(kind, options?)
+  · 「用户看不见的内容不算打开，所以折叠的列会在同一步展开」
+  · 同一 (kind, address) 已显示时**聚焦**已有 tab，否则新开
+  · slot 正文可从 useTabInfo().tab.actions 拿到 openTab / openResource / close
+  · useTabInfo().sidebar 含 expanded / fullscreen
+packages/client/ui-sidebar-right/src/client/contract/slots.ts:179  openTab<K>(kind, options?)
+packages/client/ui-sidebar-right/src/client/service.ts:390        服务层 openTab 实现
+⇒ 「程序化打开侧栏 tab」是真的存在，且会展开侧栏 —— P3 可落地
+```
+### 实现
+- **前端**（browser-pane）
+  - 监听新事件 `dsh:browser-open-pane` → 调 `tabInfo.tab.actions.openTab(TAB_KIND, {revealIfOpened:true})`
+  - `rectPayload` 增加 `expanded`（读 `tabInfo.sidebar.expanded`）
+  - cleanup 移除该监听
+- **原生**
+  - `PageBridge` + `StatusBridge` + `SystemPageBridge(@JavascriptInterface)` + `GeckoWebHost` 白名单
+    新增 `aiBrowserEnsurePane()`（四层齐备，见不变量 I11）
+  - 工具路径 `BrowserBridge.browserOrNull()` → 改调 `aiBrowserEnsurePane()`
+    （原来调 `openAiBrowserFullscreen`，那就是抢全屏的源头）
+  - `aiBrowserEnsurePane()`：面板已挂载 → 复用同一块 WebView（收起时保持 VISIBLE 在屏外渲染）；
+    未挂载 → `notifyBrowserOpenPane()` 让前端 openTab
+  - `aiBrowserLayout()`：**屏外矩形不再当收起**（vc184 那套撤销），改为记录 `paneOnScreen=false`
+    —— 这正是「后台」：WebView 继续渲染，AI 能 read/screenshot，用户看不见
+- **不变**：启动页「AI 浏览器」入口仍全屏（主人主动点，要的就是全屏）
+## [0.2.2-rc.5] — 2026-12-07（vc184：屏幕外矩形视为「面板已收起」）
+vc=184
+### 真机复现（vc183，21:02）
+```text
+B① 面板开着 → browser open → AI 浏览器已打开: embedded=true     ✅ 修好了
+B② 点「收起右侧边栏」→ browser open：
+    AI 浏览器已打开: embedded=true
+    AI 浏览器嵌入右侧栏面板: 1280x2495 @ (1280,275)              ← x = 屏宽，浏览器被摆到屏幕外
+⇒ 官方侧栏「收起」不是卸载，而是 translateX 把 DOM 移出画面，矩形仍在持续上报。
+   embedded 还是 true ⇒ 工具不清矩形 ⇒ 浏览器跟着矩形跑到屏幕外，用户「看不见浏览器」。
+```
+### 修法
+```kotlin
+// aiBrowserLayout()：左边缘超过半屏 = 面板已滑出屏幕，按收起处理，不应用该矩形
+val rootW = binding.root.width
+if (rootW > 0 && left > (rootW * 0.5f).toInt()) {
+    paneShowScheduled = false; paneAttached = false
+    browserPaneHandler.removeCallbacks(browserPaneShow)
+    browserPaneDetach.run()       // GONE + clearEmbedRect
+    return@runOnUiThread
+}
+// paneActive()：嵌入式时还要求矩形在屏内
+val v = aiBrowser ?: return false
+if (!v.isEmbedded()) return paneAttached
+val w = binding.root.width
+return w <= 0 || lastPaneLeftPx < (w * 0.5f).toInt()
+```
+### 预期
+- 侧栏收起后模型调工具 → `embedded=false`（全屏，用户看得见）
+- 侧栏开着 → `embedded=true`（仍在面板里，不抢全屏）
+## [0.2.2-rc.5] — 2026-12-07（vc183：paneActive 改用 AiBrowserView.isEmbedded() —— 时间窗方案全部作废）
+vc=183
+### 真机数据（两次翻车，全部记录）
+```text
+vc180（800ms layout 窗）：面板开着 26s 后投 browser open → embedded=false ❌
+vc181（paneAttached + 5s 信任窗）：面板开着 15s 后投 browser open → embedded=false ❌
+原因统一：前端**矩形不变就不上报**，面板只要静置超过窗口就被判成"不在"
+```
+### 修法（不再用任何时间窗）
+```kotlin
+private fun paneActive(): Boolean =
+    (aiBrowser?.isEmbedded() == true) || paneAttached
+```
+- `embedded` 由 `applyEmbedRect()`（置 true）/ `clearEmbedRect()`（置 false）直接维护，
+  **跟时间无关**：面板开着就是 true，面板收起（前端会发 detachNow → clearEmbedRect）才是 false。
+- `paneAttached` 保留为或运算补充（覆盖"面板刚挂载、还没 applyEmbedRect"的瞬间）。
+- 删掉 `paneAttachTrustMs`，彻底不再用「最近有没有 layout」判断面板存亡。
+## [0.2.2-rc.5] — 2026-12-07（vc182：修 startLoop 的 rAF 残值 —— 面板卡在「正在打开浏览器…」）
+vc=182
+### 现象（vc181 真机，20:06）
+```text
+侧栏 AI 浏览器 tab 已打开，界面一直显示「正在打开浏览器…」，
+logcat 里**一条桥日志都没有**（既没有 aiBrowserLayout，也没有 detach）。
+```
+### 根因（前端）
+```js
+const startLoop = () => {
+  if (raf) return;                                 // ← 残值挡路
+  raf = window.requestAnimationFrame(tick);
+};
+// cleanup 里只 cancelAnimationFrame(raf)，**没有 raf = 0**
+```
+- 走「`already = aiBrowserState()==="visible"`」这条路径（浏览器已经 visible，
+  例如刚被工具打开过、或切回 tab）时：`startLoop()` 因 `raf` 仍是上次的句柄而直接 return
+  ⇒ 循环永远不启动 ⇒ 没有 `aiBrowserLayout` ⇒ 原生不知道矩形 ⇒ 面板空着。
+- A 组四轮测试每次都点 ✕（→ detach → visible=false → 走 else 分支的 rAF），
+  正好绕开了这条路径，所以之前没暴露。
+### 修法
+```js
+const startLoop = () => {
+  if (raf) window.cancelAnimationFrame(raf);       // 先取消旧的
+  raf = window.requestAnimationFrame(tick);        // 再起新的
+};
+// cleanup：
+if (raf) window.cancelAnimationFrame(raf);
+raf = 0;                                           // 必须清零
+// already 分支：先同步推一次矩形，不依赖 rAF 首帧
+if (already) { liveRef.current = true; setPhase("live"); push(); startLoop(); }
+```
+## [0.2.2-rc.5] — 2026-12-07（vc181：paneActive 改用显式挂载标志 —— 修「面板开着工具仍抢全屏」）
+vc=181
+### 真机实测复现（vc180，19:26:52）
+```text
+面板里开着 AI 浏览器（已显示），投 {"id":3001,"action":"open","url":"https://example.com"}
+→ browser-result ok:true
+→ 日志：AI 浏览器已打开: embedded=false insetTop=152      ← 又被 clearEmbedRect 拽成全屏
+        AI 浏览器嵌入右侧栏面板: 1280x2495 @ (0,427) visible=true
+```
+- **根因**：`paneActive()` 判据是「最近 800ms 内有 layout」。vc174 起前端**矩形没变就不上报**，
+  面板稳定一会儿就静默 >800ms ⇒ 误判「面板不在」⇒ `openAiBrowserFullscreen` 清矩形 ⇒ 抢全屏。
+- **修法**：改用**显式挂载标志**
+  - `aiBrowserLayout` → `paneAttached = true`
+  - `browserPaneDetach`（所有收起路径）→ `paneAttached = false`
+  - `paneActive() = paneAttached && (now - lastPaneLayoutAt) < paneAttachTrustMs(5000)`
+    （信任窗兜底：万一前端漏发 detach，5s 后标志自动失效，不会永久误判）
+### 真机已证（同批验证）
+```text
+A. 四轮「开 → 点 tab ✕」：每轮都只有
+   一条「等 tab 栏就绪后显示」+ 一条「已收起（GONE + 清面板矩形）」，无「待收起」、无重复 layout
+```
+## [0.2.2-rc.5] — 2026-12-07（vc180：browserPaneDetach 复位 paneShowScheduled —— 关闭后再开不会「永远不显示」）
+vc=180
+### 修复（vc179 代码体检发现的隐患）
+- `openAiBrowserInPane()` 里排兜底显示的条件是 `!paneShowScheduled`；
+  而 `browserPaneDetach`（收起）**没有复位**这个标志。
+  ⇒ 只要收起过一次，兜底路径就永久失效；万一某次面板没上报矩形（面板异常/慢帧），
+    浏览器会**再也不出现**（点了没反应，且没有任何日志提示）。
+- 修法：`browserPaneDetach` 末尾 `paneShowScheduled = false`（与 `aiBrowserDetachNow`
+  里已有的复位保持一致）。
+### 体检结论（vc179 代码状态）
+```text
+aiBrowserDetachNow 四处齐备：PageBridge(声明) / StatusBridge(实现)
+                            / SystemPageBridge(@JavascriptInterface) / GeckoWebHost(白名单)
+括号              MainActivity 605/605 · SystemWebHost 70/70 · GeckoWebHost 137/137 · PageBridge 16/16
+前端 client.js    两处 detach 调用均优先 aiBrowserDetachNow（node --check PASS）
+残留 sed 临时文件  无
+```
+## [0.2.2-rc.5] — 2026-12-07（vc179：把 aiBrowserDetachNow 真正暴露给 JS —— vc176~178 一直接不到）
+vc=179
+### 修复（vc176 白改了：JS 根本看不到那个方法）
+- **真因**：`@JavascriptInterface` 只认**带注解的那个类**里的方法。
+  WebView 侧暴露给页面的是 `SystemWebHost.SystemPageBridge`（`impl = PageBridge` 的转发壳），
+  vc176 只把方法加到了 `PageBridge` 接口与 `StatusBridge` 实现里 ——
+  `SystemPageBridge` 没有对应方法 ⇒ 页面里 `window.DSHAndroid.aiBrowserDetachNow` 是 **undefined**
+  ⇒ 前端 `typeof === "function"` 判断为假 ⇒ 静默回退旧 `aiBrowserDetach`（静默窗口）
+  ⇒ ①⑤ 的「延迟 3~5 秒」一直存在（vc178 真机日志证明：走的是「待收起（静默窗口…）」那条）。
+- **修法**：
+  - `app/src/system/.../SystemWebHost.kt`：`SystemPageBridge` 增加
+    ```kotlin
+    @android.webkit.JavascriptInterface
+    fun aiBrowserDetachNow() = impl.aiBrowserDetachNow()
+    ```
+  - `app/src/gecko/.../GeckoWebHost.kt`：白名单补 `"aiBrowserDetachNow" -> b.aiBrowserDetachNow()`
+    （两份白名单必须逐条对齐，漏一条就是「点了没反应」）。
+  - 收起日志改成中性文案 `AI 浏览器已收起（GONE + 清面板矩形）`，不再写「静默 800ms 后生效」（容易误读）。
+### 回顾
+- vc178 的「矩形稳定后再显示」已实测生效（`visible=false` → 200ms 后一条 `等 tab 栏就绪后显示`），保留。
+- vc179 之后 ①（点 tab ✕ 立刻消失）与 ⑤（切 tab 立刻让位）才真正由 `aiBrowserDetachNow` 保证。
+## [0.2.2-rc.5] — 2026-12-07（vc178：面板路径「矩形稳定后再显示」—— 彻底消掉 ③④ 的全屏闪）
+vc=178
+### 决定性取证（vc177 真机，18:30:46）
+```text
+AI 浏览器嵌入右侧栏面板: 1280x2495 @ (3,275)   ← 面板滑入动画第 1 帧，几乎整屏
+                         @ (22,275) @ (42,275) @ (71,275) @ (110,275)
+                         @ (159,275) @ (224,275) @ (302,275) @ (393,275)
+                         @ (490,275) @ (584,275) @ (675,427)     ← 稳定下来的真实位置
+每一行都是 visible=true
+```
+⇒ 主人说的「全屏 → 秒恢复正常大小」= **浏览器跟着面板滑入动画一路移动**：
+  动画起点 x=3 时它几乎铺满整屏，终点 x=675 才缩到面板里。
+  「等 tab 栏」不是主因；**动画期间的每一帧都被我们画出来了**才是主因。
 
-## [0.2.2-rc.5] — 2026-12-05（vc157 在 rc.5 基线上重做方法 4）
-vc=157
+### 修复
+- 新增 `openAiBrowserInPane()`：面板路径**只加载 + 通知，不在这里显示**。
+  `StatusBridge.openAiBrowser()` 改调它（启动页 / 模型工具仍走 `openAiBrowser*` 全屏语义）。
+- `aiBrowserLayout`：每收到一条矩形就**重置**显示计时器（`paneShowDelayMs = 200ms`）——
+  动画期间计时器被不断推后，动画停下来的那一帧之后再等 200ms 才 VISIBLE。
+- 兜底 `paneShowFallbackMs = 800ms`：万一一条矩形都没来（面板异常），也会显示一次。
+- 预期日志：`AI 浏览器（面板路径）已就绪，等矩形稳定后显示` → 一串 `visible=false` 的矩形
+  → `AI 浏览器嵌入右侧栏面板（等 tab 栏就绪后显示）` 一条即出画面。
+## [0.2.2-rc.5] — 2026-12-07（vc177：openAiBrowser 不再绕过延迟显示 —— 补 vc176 的漏）
+vc=177
+### 修复（vc176 真机实测暴露的漏点）
+- **现象（vc176 真机日志 12:33:14）**：
+  ```text
+  14.428 嵌入右侧栏面板: 1280x2495 @ (0,275) visible=false   ← 首帧按新逻辑没显示
+  14.431 已打开（openAiBrowser 里 view.visibility = VISIBLE）  ← 3ms 后又被显示
+  14.444 嵌入右侧栏面板: … visible=true
+  ```
+  延迟显示被 `openAiBrowser()` 里那句 `visibility = VISIBLE` 绕过了 ⇒ ③④ 的
+  「全屏闪一下再恢复正常大小」仍在。
+- **修法**：`openAiBrowser()` 里也判 `paneActive()`：
+  - 面板不活跃（启动页 / 工具）→ 照旧立刻 VISIBLE（语义不回退）；
+  - 面板活跃 → 不在这里显示，交给 `aiBrowserLayout` 的延迟显示（`paneShowDelayMs`）。
+- 预期日志顺序：
+  ```text
+  … visible=false  →（220ms 后）AI 浏览器嵌入右侧栏面板（等 tab 栏就绪后显示）
+  ```
+  且不再出现 `已打开` 之后立刻 `visible=true`。
+## [0.2.2-rc.5] — 2026-12-07（vc176：真卸载立刻收起 + 首帧等 tab 栏就绪，修 ①③④⑤）
+vc=176
+### 修复（主人 #34 报的五条现象）
+- **① 点面板 tab 的 ✕：面板秒关、浏览器 1.8s 后才消失（中间露出消息标题）**
+  root cause：vc173 的「静默窗口」把**真卸载**也一起延后了。
+  修法：`PageBridge` 新增 `aiBrowserDetachNow()`（同一帧 GONE + clearEmbedRect），
+  `StatusBridge` 实现它；前端 cleanup 与「量不出矩形」两处都改成优先调
+  `aiBrowserDetachNow()`，老 APK 自动回退 `aiBrowserDetach()`。
+- **⑤ 切到其他 tab：标题秒切，AI 浏览器内容 0.8s 后才让位（挡住新 tab）**
+  同 ① —— 前端 cleanup 走 Now 后立刻消失。
+- **③④ 打开 / 切回 AI 浏览器：先「全屏」一帧再恢复正常大小**
+  取证（vc175 真机）：面板矩形是 `1280x2495 @ (0,275)`（手机侧栏=全宽抽屉，
+  `←` 在 `x=13`），**尺寸本来就该是全宽**。闪的不是尺寸，而是「面板自己的 tab 栏
+  （152~275 那行『AI 浏览器 ✕』）渲染得比 layout 上报晚」—— 浏览器先顶到状态栏、
+  看起来像全屏，tab 栏画出来后才「恢复」。
+  修法：`aiBrowserLayout` 收到矩形后**不再立刻 VISIBLE**，改为
+  `postDelayed(paneShowDelayMs=220ms)` 再显示（`paneShowScheduled` 保证计时器不被连续上报重置）。
+  日志新增 `visible=true/false`，便于取证。
+- **② 浏览器自己的 ✕：本来就正常**（`closeAiBrowser` 同步 GONE），不变。
+### 其它
+- `paneQuietMs` 1800 → **800**（有 `aiBrowserDetachNow` 之后，静默窗口只剩兼容用途）。
+- `aiBrowserDetachNow()` 会同时取消挂起的 `browserPaneShow`，避免「刚收起又被延迟显示」。
+## [0.2.2-rc.5] — 2026-12-07（vc175：面板活跃时工具不再抢全屏）
+vc=175
+### 修复（工具 ↔ 面板 互抢，真机联调抓到）
+- **联调复现（vc174）**：面板里开着 AI 浏览器（embedded=true），往 browser 信箱投一条
+  `{"id":1001,"action":"open","url":"https://example.com"}` —
+  ```text
+  03:23:20.697 DSH: AI 浏览器已打开: embedded=false insetTop=152
+  03:23:21.384 AiBrowser: 让位应用: top=152 bottom=0 embedded=false
+  03:23:21.682 AiBrowser: 让位应用: top=152 bottom=0 embedded=false
+  ```
+  工具走 `openAiBrowserFullscreen()` → `clearEmbedRect()` 把面板矩形清成全屏 ⇒
+  浏览器被拽出面板（用户正在看的那一屏被打断），随后前端每帧 layout 又把它拉回，
+  中间那一帧就是闪。
+- **修法**：`openAiBrowserFullscreen()` 只在**面板不活跃**时才清矩形。
+  - 新增 `paneActive()`：`now - lastPaneLayoutAt < paneQuietMs`（复用 vc173 的静默窗口，
+    不维护第二份真相）。
+  - 面板 live（每帧都有 layout）⇒ `paneActive()=true` ⇒ **不清**，工具在面板里操作同一块 WebView。
+  - 面板收起后静默 >1800ms ⇒ `paneActive()=false` ⇒ 清矩形 ⇒ 全屏（工具/启动页语义保留）。
+  - 启动页冷启动时 `lastPaneLayoutAt=0` ⇒ `paneActive()=false` ⇒ 照旧全屏。
+## [0.2.2-rc.5] — 2026-12-07（vc174：browser-pane 的 chip 与正文拆开 —— 从根上消掉 detach 互打）
+vc=174
+### 修复（前端根因，原生只是兜底）
+- **根因**：`dsh-android-browser-pane` 里 `BrowserPane` 一个组件同时服务两个座位 ——
+  标题栏 chip 与正文。它内部在跑完**全部 hooks** 之后才 `if (isTitleChip) return span`，
+  所以 **chip 实例同样执行了整个 useEffect**：`openAiBrowser()` + 每帧
+  `aiBrowserLayout()`，卸载时还 `aiBrowserDetach()`。chip 每次重渲染（切 tab、
+  标题变化、React 重挂）都和正文实例互打 ⇒ 浏览器「闪一下没了又回来」。
+- **修法**：新增 `BrowserPaneSeat` 包装组件，在**外层**先判 chip：
+  - chip → 只渲染 `<span>AI 浏览器</span>`，**不挂载** `BrowserPane`（零 hook、零桥调用）；
+  - 正文 → 才挂载 `BrowserPane`（有状态的那一半）。
+  - slot 注册从 `BrowserPane` 改为 `BrowserPaneSeat`。
+  - 原组件内的 `isTitleChip` 分支保留（永不命中，作为二道防线）。
+- 结果：面板打开后不再出现「layout → detach → layout」循环，原生 vc173 的
+  1800ms 静默窗口不会被触发 ⇒ 不闪，且收起时能正常隐藏。
+### 资产一致性
+- 改了源码目录 `mobile-ui-plugin/dsh-android-browser-pane/lib/client.js` 后，
+  跑 `tools/build-plugin-assets.sh` 重打 `app/src/main/assets/browser-pane.zip`；
+  校验：zip 内 `lib/client.js` 与源码 sha256 逐字节一致（c69fdab6…，19460 B）。
+## [0.2.2-rc.5] — 2026-12-07（vc173：detach 改「静默窗口」判据 —— vc172 的 350ms 防抖盖不住持续循环）
+vc=173
+### 修复（vc172 真机实测不足，继续收敛）
+- **vc172 实测数据**（面板挂载循环，日志时间戳）：
+  ```text
+  17.363 layout → 已打开
+  18.958 待收起（350ms 防抖）            ← detach 到达
+  19.307 已随面板收起（防抖后生效）      ← 350ms 内没有新 layout ⇒ 照样隐藏
+  20.476 layout → 已打开                  ← 1.17s 后才回来 ⇒ 中间黑掉一次
+  21.620 待收起 → 21.970 收起 → 22.195 又 layout
+  ```
+  相邻 layout 间隔在 **0.3~1.6s 震荡**（不是固定周期），固定 350ms 窗口抓不住。
+- **vc173 修法：按「静默时长」算等待**——
+  - 新增 `lastPaneLayoutAt`（uptimeMillis），`aiBrowserLayout()` 每次到达即刷新。
+  - `aiBrowserDetach()` 不再用固定延迟，而是
+    `wait = max(0, paneQuietMs - (now - lastPaneLayoutAt))`，`paneQuietMs = 1800ms`。
+  - 循环期间永远有 layout 刷新时间戳 ⇒ 等待被反复推后 ⇒ **不隐藏**；
+    面板真收起后静默 1800ms 才 `GONE`。
+  - 日志：`AI 浏览器待收起（静默窗口 1800ms，已静默 Xms，等待 Yms）` /
+    `AI 浏览器已随面板收起（静默 1800ms 后生效）`。
+- 常量放成实例字段 `paneQuietMs`（MainActivity 已有 `internal companion object`，
+  Kotlin 不允许第二个 companion，故不新增 companion）。
+## [0.2.2-rc.5] — 2026-12-07（vc172：面板 detach 加 350ms 防抖 —— 压掉「全屏化→迅速回归」的闪烁）
+vc=172
+### 修复（真机回归②的剩余成分）
+- **现象**：右侧栏面板点「AI 浏览器」→ 浏览器全屏铺开后 0.7~1.1s 突然消失/缩回（主人描述「全屏化，迅速回归正常」）。
+- **根因**（vc165 对照实验已证，两版一致）：browser-pane 的 `useEffect` 存在
+  「挂载 → cleanup → 再挂载」抖动；cleanup 调 `aiBrowserDetach()`，旧实现**立刻**
+  `visibility = GONE` + `clearEmbedRect()`，屏幕上的浏览器当场消失，下一帧又 layout 回来。
+  而「全屏」观感来自面板本身是全屏抽屉（上报矩形 1280x2495 @ (0,275)）。
+- **修法**：`aiBrowserDetach()` 改为**防抖排队**——
+  - 新增 `browserPaneHandler` + `browserPaneDetach`（Runnable：GONE + clearEmbedRect）。
+  - detach 只 `postDelayed(350ms)`；期间 `aiBrowserLayout()` 一旦到达就
+    `removeCallbacks` 取消这次隐藏（面板还活着，不该藏）。
+  - 面板**真正**收起时才在 350ms 后生效。
+  - `onDestroy()` 清 `browserPaneHandler`（避免销毁后对着已拆视图 GONE）。
+- 日志：`AI 浏览器待收起（350ms 防抖，等面板复报矩形）` / `AI 浏览器已随面板收起（防抖后生效）`。
+### 保留
+- vc171 的入口拆分（`openAiBrowser` 不清矩形 / `openAiBrowserFullscreen` 供启动页与模型工具）。
+### 记录（不在本轮范围）
+- 引擎侧 `DeepseekProvider` 会把整段请求体（含思考与工具参数）写进 logcat，属引擎产物
+  （不在 APK 源码内），待单独评估降级或截断。
+## [0.2.2-rc.5] — 2026-12-07（vc171：侧栏面板打开 AI 浏览器不再闪全屏 —— 拆分全屏入口）
+vc=171
+### 修复（真机回归：面板点「AI 浏览器」会全屏闪一下再缩回）
+- **根因**：vc167 起 `openAiBrowser()` 无条件调 `clearEmbedRect()`。
+  而官方侧栏面板的打开顺序是「① `aiBrowserLayout(rect)` 先摆到面板 → ② 再调
+  `openAiBrowser()` 加载首页」（browser-pane/lib/client.js 注释原话：顺序不能反，
+  反过来会闪一帧全屏）。② 里清矩形 = 把① 刚摆好的面板矩形清成 MATCH_PARENT
+  ⇒ 用户看到「全屏闪一下再迅速缩回面板」。vc165 不闪正因为那版不碰矩形。
+- **修法**：把「全屏」从 `openAiBrowser()` 的默认副作用变成**调用方的显式选择**。
+  - `openAiBrowser(url)`：删掉 `clearEmbedRect()`，**沿用当前布局**（面板路径用它）。
+  - 新增 `openAiBrowserFullscreen(url)`：先 `clearEmbedRect()` 再调 `openAiBrowser()`。
+  - 调用点：启动页入口（912）与模型 `browser` 工具（4440）→ Fullscreen；
+    前端面板桥（2189）→ **保持** `openAiBrowser()`。
+  - `AiBrowserView` 新增 `isEmbedded()`，日志改为
+    `AI 浏览器已打开: embedded=… insetTop=…`，方便一眼区分两条路径。
+### 非缺陷（主人已确认，不做改动）
+- vc170 真机上的「全屏浏览器被拽到面板位置」与「8 秒后已关闭」
+  均为人为操作（手动开面板 / 点✕ / DSH 缩成小窗后点击），**不属于缺陷**。
+## [0.2.2-rc.5] — 2026-12-07（vc170：启动页「AI 浏览器」改为**立刻直开**，撤销 vc169 的 pending 机制）
+vc=170
+### 修正（按主人要求重做入口语义）
+- **撤销 vc169**：删掉 `pendingBrowserOpen` 字段、入口的「记账 + 就绪后自动打开」、
+  `hideOverlay()` 里的 pending 放行点、`showOverlay(isError)` 里的撤销块。
+- **新语义：点一下立刻进浏览器**。启动页入口改为直接 `openAiBrowser()`，
+  不再 `hideOverlay()`、不再等 `webViewPainted`——`AiBrowserView` 是挂在 root 上的
+  独立 WebView，自己就能上网/登录，**不依赖 DSH 页面是否就绪**。
+- **`openAiBrowser()` 新增 `view.elevation = 100f`**：把浏览器抬到启动层之上。
+  FrameLayout 的绘制顺序按 elevation 排，不抬的话浏览器仍会被带 elevation 的启动层盖住
+  ——这正是当初「必须先收遮罩再开浏览器」的绕路根源。
+- 结果：启动层留在底下照旧走自己的首帧/兜底与淡出；返回键只是 `closeAiBrowser()`（GONE），
+  露出底下（启动层或已渲染的 DSH 界面），**任何时刻都不会黑屏**。
+### 保留（不回退，都是修对的部分）
+- AiBrowserView 的系统栏 inset 让位；openAiBrowser 的 clearEmbedRect；
+  hideOverlay 的 webViewPainted 守卫；启动底图；错误态点击改为看日志。
 
-基线取 vc149（rc.5 原样，「对话 / 轨迹」两枚 tab 正常），在其上把方法 4 整栈重做：
+## [0.2.2-rc.5] — 2026-12-06（vc169：启动页「AI 浏览器」改到唯一放行点 —— 覆盖兜底超时路径）
+vc=169
+### 修复
+- **启动页点「AI 浏览器」仍然进不去（vc168 的残余漏洞）**：
+  vc168 把 `pendingBrowserOpen` 的执行只挂在 `awaitWebViewPainted` 的 **done（真首帧）** 分支里；
+  而本机内核**常走兜底超时**那条路（`paintTimeoutRunnable` 到点直接置 `webViewPainted=true`
+  并 `hideOverlay()`，**不走 dos**）⇒ 那条路径下 pending 永远不执行 ⇒ 点了没反应。
+  修法：把 pending 的执行收口到 **`hideOverlay()` 的成功出口**（遮罩能收 = 页面能画 = 可开浏览器），
+  真首帧与兜底超时两条路全覆盖；同时删掉 done() 里的旧挂点，避免双开。
+- 新增观测日志：`启动页点击「AI 浏览器」: webViewPainted=… pending=…` 与
+  `启动层收起：执行「就绪后自动打开浏览器」`。
 
-### A　卡片按钮区
-- 隐藏 `div.nyYjTG_actions`（保存 / ↗ / ⌄ 那一整块）。
+## [0.2.2-rc.5] — 2026-12-06（vc168：启动页「AI 浏览器」真正可用 —— 去掉 8s 超时撤销）
+vc=168
+### 修复
+- **启动页「AI 浏览器」按钮点了没反应（vc167 回归）**：
+  vc167 用 `postDelayed(8_000)` 撤销 `pendingBrowserOpen`，而本机冷启动 `gui` 段实测 **30.5 秒**
+  （BootTimeline: app 476ms / nodeExec 17.8s / gui 10.2s），8 秒时首帧还没到 ⇒ pending 已被清掉 ⇒
+  首帧到达时无事可做。改为**不按时间撤销**，只在进入错误态（`showOverlay(isError=true)`）时清 pending。
+- 新增两条观测日志：`首帧到达：执行「就绪后自动打开浏览器」`、`撤销待打开的 AI 浏览器（已进入错误态）`。
 
-### B　下载与原生保存
-- `window.dshDesktop.fileActions` 注入；`open-path(action:'save')` + `savePresentedBytes` → `Download/DSH`。
+## [0.2.2-rc.5] — 2026-12-06（vc167：AI 浏览器全屏入口清矩形 + 启动页按钮改为「就绪后自动打开」）
+vc=167
+### 修复
+- **`openAiBrowser()` 先 `clearEmbedRect()`**：这是**真 bug** —— 全屏入口原先不清侧栏面板矩形，
+  从面板模式切过来（或模型调 browser 工具时）浏览器会以**面板尺寸**出现在旧面板位置，
+  真机表现就是「点了没反应 / 浏览器没打开」。
+- **启动页「AI 浏览器」按钮改为「记账 + 就绪后自动打开」**：
+  未首帧时不再只是 Toast 拒绝（用户会觉得按钮坏了），而是置 `pendingBrowserOpen`，
+  真首帧到达后在 `overlayHandler.post` 里 `hideOverlay() + openAiBrowser()`；
+  8 秒仍未就绪则撤销并提示重试。既不黑屏，也不会「点了没反应」。
+- **取证日志**（`AiBrowserView`，tag=`AiBrowser`）：
+  `系统栏 inset 到达: top=… bottom=… embedded=…` 与 `让位应用: top=… bottom=… embedded=…`，
+  用来在真机上直接判定 inset 是否生效（不必再靠截图量坐标）。
 
-### C　长按菜单
-- 用手机应用打开 / 显示文件位置 / 下载 / 另存为…。
+## [0.2.2-rc.5] — 2026-12-06（vc166：启动层黑屏三连修 + AI 浏览器系统栏让位）
+vc=166
+### 修正
+- **AI 浏览器全屏打开时与状态栏重叠**：窗口是 edge-to-edge（`decorFitsSystemWindows=false`），
+  而 insets 只喂给 `webContainer`。`AiBrowserView` 现自己接 `systemBars + displayCutout` inset
+  （`setSystemBarInsets`），顶栏 / 进度条 / 页面 / 标签条统一走 `applyInsetsToChrome()`。
+  嵌入侧栏面板时 inset **自动归零**（面板矩形已在状态栏之下，不再叠一层空白）。
+- **启动页「AI 浏览器」→ 返回黑屏**：入口加闸门 —— `webViewPainted` 为假时直接 Toast 拒绝，
+  不再「先 hideOverlay 再开浏览器」。
+- **启动页错误态点一下/滑一下 → 黑屏**：错误态遮罩的点击行为从 `hideOverlay()`
+  改为 `openLogViewer("overlay")`（看得到失败原因，屏幕不会变黑洞）。
+- **`hideOverlay()` 新增不变量守卫**：`webViewPainted` 为假时拒绝丢弃启动层。
+  判据必须是 `webViewPainted`（真首帧 **或** 1.5s 兜底超时都会置 true），
+  **不能**用 `firstFrameReallyArrived`（慢帧机型上永远 false，会把启动页锁死）。
+- **可诊断性兜底**：未首帧期间给 `webContainer` 铺 `boot_background` 底图，
+  真首帧到达时无条件清理 —— 万一还有未料到的路径把遮罩丢掉，用户看到的是启动视觉而不是纯黑。
 
-### D　七项原子
-- 我方 provider 恢复为同步 resolve（撤掉 stat 门）。
-- 上游 `dsh-client-ui-open-in-app` 的 `await paths.load()` 包 try/catch，失败回灰占位。
-- 宿主半每次启动幂等重打该补丁，runtime 重解包后自动恢复。
+## [0.2.2-rc.5] — 2026-12-06（vc165：隐藏 presented 块里的「桌面不可用」提示）
+vc=165
+### 修正
+- **隐藏** presented 工具块说明层里的噪音提示：
+  「此主机没有可用的桌面，无法使用外部程序打开文件或文件夹；文件仍可在侧边栏预览」。
+  该句不在本插件 / 不在 APK 的 mobile-ui.zip / 不在设备 `.dsh` / 也不在
+  `@deepseek-ai/dsh-tool-present` 的 lib 与 locale 中，由引擎 web 前端渲染时拼出，
+  因此采用**渲染层按文本隐藏**：双核心片段（没有可用的桌面 + 侧边栏预览；英文 no desktop + sidebar）
+  同时命中才隐藏，只藏最内层元素，`display:none !important` + `data-mp-notice="hidden"` 防重复。
+  纯外观，异常静默；工具块结构、路径、文件卡、长按七项菜单全部不动。
+- 新增 `mpInstallDesktopNoticeHider()`（首次立即跑 + `MutationObserver` + rAF 节流），
+  `apply()` 末尾挂载一次。
 
-### E　tabs 行宽度兜底
-- 上游按 `floor((行宽-48)/120)` 决定露几个 tab；手机上行宽只有 360px → 只够 2 枚，
-  第三枚（轨迹）被挤进 moreTabs，而那个⋯也跟着被推出屏幕。
-- 给 `div:has(> [data-conversation-tabs])` 强制 `width/min-width: 720px`
-  → `floor((720-48)/120)=5`，对话 / 轨迹 / 上下文 全部露出。
+## [0.2.2-rc.5] — 2026-12-06（vc164：⑦另存为落地 + Gecko 文件桥对齐）
+vc=164
+### 新增
+- **⑦「另存为」**：`saveLocalFileAs` 真实现 —— `ACTION_CREATE_DOCUMENT`（SAF）拉起系统文件选择器，
+  用户在回调里拿到可写 `content://` URI 后把工作区源文件写进去。不申请任何存储权限，
+  不用 MediaStore；成功/失败/取消三条路径各有 Toast 与 `DSH/LocalFile` 日志。
+  `localFileBridgeState()` 的 `saveAs` 字段由 `false` 变 `true`，前端自动解锁 ⑦。
+- **Gecko flavor 文件桥对齐**：`pushSnapshot()` 新增 `localFile` 字段（能力探针同步读）；
+  `content.js` 垫片补齐 6 个方法（`localFileBridgeState` / `saveLocalFile` / `saveLocalFileAs` /
+  `openLocalFile` / `openLocalFileChooser` / `shareLocalFile`），与 system 版逐条对齐。
+### 修正
+- 前端 `normalize()` 的**占位项**也走 `patchAction` —— ⑦ 上游不返回（Android 上 `canSaveAs=false`），
+  它一直是占位项；不挂行为的话桥再强也永远灰着。
+- ⑦ 点击后给一条提示「请选择「另存为」位置」，不再静默。
 
-### 打包
-- `app/src/main/assets/mobile-ui.zip` 重打为 1.1.0-215，`lib/client.js` 与源码逐字节一致。
+## [0.2.2-rc.5] — 2026-12-06（vc163：文件菜单 ③④ 语义纠偏 + 分享桥）
+vc=163
+### 修正
+- **③「分享」**（原「在文件夹显示」）：改为 `ACTION_SEND` 系统分享面板，直接对**工作区原文件**
+  签 `content://` URI，**不再复制到 Download/DSH**。新增桥方法 `shareLocalFile(url,name)`，
+  图标改为自注册 `contextMenu.icon` key `dsh-android.share`（纸飞机）。
+- **④「用手机应用打开」**：改为 `ACTION_VIEW` + `createChooser`（系统「打开方式」面板），
+  直接对工作区原文件签 URI，**不再复制到 Download/DSH**，也不走分享面板。
+- `LocalFileBridge.openChooser` 与 `openFile` 同义（ACTION_VIEW）；`ACTION_SEND` 只留给 ③。
+- 能力探针 `localFileBridgeState()` 新增 `"share"` 字段；前端按 `cap.share` 解锁 ③。
+### 备注
+- ⑥「下载」仍是唯一写盘动作：`/sdcard/Download/DSH`（MediaStore.Downloads）。
+- ⑦「另存为」仍未实现（`saveLocalFileAs` 返回 false，保持灰）。
+
+## [0.2.2-rc.5] — 2026-12-06（vc162：R2 本地桥 + R1 七项文件菜单）
+vc=162
+### 新增
+- **本地文件桥**（`LocalFileBridge` + `PageBridge` 五个方法）：`localFileBridgeState` /
+  `saveLocalFile` / `saveLocalFileAs` / `openLocalFile` / `openLocalFileChooser`。
+  · `saveLocalFile`：`dsh-resource://file/<abs>` 或绝对路径 → `Download/DSH`（API 29+ 走 MediaStore.Downloads，免存储权限）
+  · `openLocalFile` / `openLocalFileChooser`：FileProvider 签 `content://` → `ACTION_VIEW` / `ACTION_SEND` → `createChooser`
+- **FileProvider 白名单** `res/xml/file_provider_paths.xml`：`cacheDir/shared-open/` + `/sdcard`（`external-path "."`）。
+  少这条会重现 vc151 的 `SecurityException: … content://com.android.externalstorage.documents/…`
+- **移动端 UI 1.1.0-245**：context-menu 合并层 —— 一个弹窗、恒 7 项、顺序固定、
+  ④「用手机应用打开」替换上游「使用默认应用打开」、⑦「另存为」补齐（含图标）。
+- **⋯ 弹层「对话 ⇄ 轨迹」硬保护**：`data-mp-item="view-switch"` 那一项永不可被 `mpTrimViewsMenu` 藏掉。
+
+### 说明
+- `saveLocalFileAs` 目前返回 `false`（⑦ 保持灰）：`ACTION_CREATE_DOCUMENT` 的结果回写待下一版。
+- Gecko flavor 只接了动作型四个分支；`localFileBridgeState` 的快照推送与 `content.js` 垫片待补。
+- 当前真机 flavor 是 system。
+
 ## [0.2.2-rc.5] — 2026-11-30（vc149 团队气泡误触发修复）
 vc=149
 修复右侧栏按钮误弹「智能体团队协作」提示的问题。

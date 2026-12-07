@@ -108,6 +108,13 @@ class AiBrowserView(context: Context) : FrameLayout(context) {
 
     // ── 子视图 ──────────────────────────────────────────────────────────
 
+    /**
+     * 顶部工具栏（← → ⟳ ⌂ + 地址栏 + 标签按钮）。
+     *
+     * ⚠️ **必须是类成员**：全屏打开时要按系统栏 inset 下移它（见 [setSystemBarInsets]），
+     *   嵌入侧栏面板时又要归零。原先它是 `init` 里的局部变量，外部无从调整。
+     */
+    private val chrome = LinearLayout(context)
     private val pageHost = FrameLayout(context)
     private val tabBar: LinearLayout
     private val tabStrip: LinearLayout
@@ -147,7 +154,7 @@ class AiBrowserView(context: Context) : FrameLayout(context) {
         val tabH = dp(TABBAR_H_DP)
 
         // ── 工具栏 ──────────────────────────────────────────────────────
-        val chrome = LinearLayout(context).apply {
+        chrome.apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(0xFF1A1F2A.toInt())
@@ -357,13 +364,9 @@ class AiBrowserView(context: Context) : FrameLayout(context) {
         }
         val multi = tabs.size > 1
         tabBar.visibility = if (multi) View.VISIBLE else View.GONE
-        (pageHost.layoutParams as? LayoutParams)?.let {
-            val want = if (multi) dp(TABBAR_H_DP) else 0
-            if (it.bottomMargin != want) {
-                it.bottomMargin = want
-                pageHost.layoutParams = it
-            }
-        }
+        /* 底部让位统一走 applyInsetsToChrome：它把「多标签时让出的标签条高度」和
+           「系统栏 inset」一起算，避免两处各写一遍导致标签条压住导航手势条。 */
+        applyInsetsToChrome()
     }
 
     private fun closeTabAt(index: Int) {
@@ -789,7 +792,73 @@ class AiBrowserView(context: Context) : FrameLayout(context) {
      * @param width 宽度（px）
      * @param height 高度（px）
      */
+    /* ── 系统栏让位（edge-to-edge）────────────────────────────────────────────
+       窗口是 `decorFitsSystemWindows=false`，inset 只喂给 `webContainer`
+       （见 MainActivity.applyContentInsets）。本视图挂在 `binding.root` 上、
+       MATCH_PARENT，如果自己不接 inset，顶栏就从屏幕 y=0 画起 ——
+       URL 栏、← → ⟳ 全部被状态栏压住（点下去点到的是状态栏区域）。
+
+       ⚠️ **嵌入侧栏面板时必须归零**：面板矩形本来就已经算在状态栏之下，
+         再叠一层 inset 会在面板里多出一条空白。
+       ⚠️ 归零/恢复只在**模式切换**时发生（不是每帧），所以那一次 requestLayout
+         的代价可以接受；嵌入期间每帧的收起动画走 applyEmbedRect 的 offset 路径，
+         不会碰 margin。 */
+    private var sysTopInset = 0
+    private var sysBottomInset = 0
+    private var embedded = false
+
+    /** 由宿主（MainActivity）在窗口 inset 变化时喂进来。**主线程**。 */
+    fun setSystemBarInsets(top: Int, bottom: Int) {
+        android.util.Log.i(TAG, "系统栏 inset 到达: top=$top bottom=$bottom embedded=$embedded")
+        if (sysTopInset == top && sysBottomInset == bottom) return
+        sysTopInset = top
+        sysBottomInset = bottom
+        applyInsetsToChrome()
+    }
+
+    /** 把「系统栏 inset（嵌入模式下为 0）」应用到顶栏 / 进度条 / 页面 / 标签条。 */
+    private fun applyInsetsToChrome() {
+        val top = if (embedded) 0 else sysTopInset
+        val bot = if (embedded) 0 else sysBottomInset
+        val barH = dp(BAR_H_DP)
+        (chrome.layoutParams as? LayoutParams)?.let {
+            if (it.topMargin != top) {
+                it.topMargin = top
+                chrome.layoutParams = it
+            }
+        }
+        (progress.layoutParams as? LayoutParams)?.let {
+            val want = top + barH
+            if (it.topMargin != want) {
+                it.topMargin = want
+                progress.layoutParams = it
+            }
+        }
+        (pageHost.layoutParams as? LayoutParams)?.let {
+            val extraBottom = if (tabs.size > 1) dp(TABBAR_H_DP) else 0
+            val wantTop = top + barH
+            val wantBottom = extraBottom + bot
+            if (it.topMargin != wantTop || it.bottomMargin != wantBottom) {
+                it.topMargin = wantTop
+                it.bottomMargin = wantBottom
+                pageHost.layoutParams = it
+            }
+        }
+        (tabBar.layoutParams as? LayoutParams)?.let {
+            if (it.bottomMargin != bot) {
+                it.bottomMargin = bot
+                tabBar.layoutParams = it
+            }
+        }
+        Log.i(TAG, "让位应用: top=$top bottom=$bot embedded=$embedded")
+    }
+
     fun applyEmbedRect(left: Int, top: Int, width: Int, height: Int) {
+        // 进入嵌入模式：inset 归零（面板矩形已在状态栏之下，别再叠一层）
+        if (!embedded) {
+            embedded = true
+            applyInsetsToChrome()
+        }
         val lp = layoutParams as? FrameLayout.LayoutParams
             ?: FrameLayout.LayoutParams(width, height)
         val w = width.coerceAtLeast(1)
@@ -833,8 +902,16 @@ class AiBrowserView(context: Context) : FrameLayout(context) {
         }
     }
 
+    /** 当前是否处于「侧栏面板矩形」模式。宿主用它决定要不要清矩形（vc171）。 */
+    fun isEmbedded(): Boolean = embedded
+
     /** 退回全屏铺满（面板关掉、或宿主想全屏展示时）。 */
     fun clearEmbedRect() {
+        // 退出嵌入模式：恢复系统栏 inset（全屏打开时要让开状态栏/导航条）
+        if (embedded) {
+            embedded = false
+            applyInsetsToChrome()
+        }
         val lp = layoutParams as? FrameLayout.LayoutParams ?: return
         if (lp.width == LayoutParams.MATCH_PARENT && lp.leftMargin == 0 && lp.topMargin == 0) {
             return

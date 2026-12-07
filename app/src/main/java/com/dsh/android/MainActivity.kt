@@ -18,16 +18,8 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
-import android.content.ContentValues
-import android.content.ClipData
-import android.content.ComponentName
-import android.content.pm.ResolveInfo
-import android.provider.MediaStore
-import android.webkit.MimeTypeMap
-import androidx.core.content.FileProvider
-import java.net.URLDecoder
-import java.util.UUID
 import com.dsh.android.log.DshLog as Log
 import android.view.View
 import android.view.ViewGroup
@@ -65,8 +57,6 @@ import com.dsh.android.web.WebHostCallbacks
 import com.dsh.android.web.createWebHost
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -824,7 +814,6 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        startOpenCommandMailbox()
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         // ── 诊断钩子：不点屏也能验证「运行时增量」链路 ──────────────────
@@ -910,13 +899,19 @@ class MainActivity : AppCompatActivity() {
         }
 
         // AI 浏览器 —— **临时测试入口**，跑通后会移到官方侧栏。
-        // ⚠️ 打开后启动层还在，会挡住浏览器；所以打开的同时把启动层收掉。
-        //    （正式版由侧栏按钮触发，不存在这个问题。）
+        // ⚠️ **立刻打开，不等任何条件**：AiBrowserView 是挂在 root 上的独立 WebView，
+        //    它自己就能上网/登录，**不依赖 DSH 页面是否就绪**。
+        //    启动层照旧留在底下（不收起、不置 dismissed），由 openAiBrowser 把它压到浏览器下面
+        //    （elevation）。之前的「等就绪再打开」是他路走弯了 —— 用户要的是点了就进。
         binding.overlayBrowser.setOnClickListener {
-            hideOverlay()
-            openAiBrowser()
+            Log.i(
+                DshApplication.TAG,
+                "启动页点击「AI 浏览器」: 直接打开（webViewPainted=$webViewPainted）",
+            )
+            // ★ 启动页语义 = **全屏**：必须走 Fullscreen 变体先清掉可能残留的
+            //   侧栏面板矩形，否则会以面板尺寸出现在旧面板位置（vc171 拆分）。
+            openAiBrowserFullscreen()
         }
-
         // 降级态常驻横幅（不变量 I4）。**入口必须在 onCreate 就装好**，不能等到
         // 引擎就绪 —— 救援态恰恰可能在引擎起来之前用户就想退出（比如他确信
         // 自己刚卸载了那个坏插件，想直接回正常模式试一次）。
@@ -1080,53 +1075,6 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         Log.i(DshApplication.TAG, "通知权限结果: $granted")
-    }
-
-    // ══ 「另存为」：页面侧把字节交过来，落到用户选的位置 ═══════════════════
-    //
-    // 为什么不在 JS 里用 <a download>：Android WebView 不支持 blob: + download，
-    // 点了完全无声。所以 dsh-client-ui-file-actions 的 BrowserFileActions 一旦
-    // 看到 window.dshDesktop.fileActions 就走桌面分支，由我们把字节交给原生。
-    /** 等待 SAF 回写的字节；只可能有一份，取消就丢弃。 */
-    private data class PendingSave(val name: String, val mime: String, val bytes: ByteArray)
-
-    private var pendingSave: PendingSave? = null
-
-    /** 单次经桥传入的上限；再大就不该走 base64 这条路了。 */
-    private val maxBridgeSaveBytes = 32 * 1024 * 1024L
-
-    private val saveAsLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val pending = pendingSave
-        pendingSave = null
-        if (pending == null) return@registerForActivityResult
-        val uri = result.data?.data
-        if (result.resultCode != Activity.RESULT_OK || uri == null) {
-            Log.i(DshApplication.TAG, "另存为已取消: ${pending.name}")
-            return@registerForActivityResult
-        }
-        lifecycleScope.launch(Dispatchers.IO) {
-            val ok = runCatching {
-                val out = contentResolver.openOutputStream(uri) ?: error("无法打开输出流")
-                out.use { it.write(pending.bytes) }
-            }
-            withContext(Dispatchers.Main) {
-                Log.i(
-                    DshApplication.TAG,
-                    "另存为${if (ok.isSuccess) "成功" else "失败"}: $uri ${pending.bytes.size} 字节",
-                )
-                if (ok.isFailure) {
-                    Toast.makeText(
-                        this@MainActivity,
-                        "保存失败：${ok.exceptionOrNull()?.message}",
-                        Toast.LENGTH_LONG,
-                    ).show()
-                } else {
-                    Toast.makeText(this@MainActivity, "已保存 ${pending.name}", Toast.LENGTH_LONG).show()
-                }
-            }
-        }
     }
 
     // ══ 麦克风（语音输入的第三层：内核授权回调 → 这里申请 Android 权限）══════
@@ -1451,6 +1399,78 @@ class MainActivity : AppCompatActivity() {
     private var aiBrowser: com.dsh.android.browser.AiBrowserView? = null
 
     /**
+     * 面板 detach 的隐藏机制（vc172 起，vc173 改成「静默窗口」）。
+     *
+     * browser-pane 的 `useEffect` 存在**持续**的「挂载 → cleanup → 再挂载」循环：
+     * 真机实测相邻 `aiBrowserLayout` 间隔在 0.3~1.6s 之间震荡（不是固定周期）。
+     * 若 detach 立刻 `GONE`，屏幕上就是「浏览器全屏出现 → 瞬间消失 → 又回来」的闪烁。
+     *
+     * vc172 用固定 350ms 防抖 —— 盖不住（detach 后 350ms 内常常没有新的 layout）。
+     * vc173 改为**按「距离上次 layout 的静默时长」计算等待时间**：循环期间永远有
+     * 新 layout 刷新 [lastPaneLayoutAt]，等待时间被反复推后 ⇒ 不隐藏；
+     * 面板真收起后静默 [paneQuietMs] 才 GONE。
+     */
+    private val paneQuietMs = 800L
+
+    /**
+     * 面板首次摆位后、**显示浏览器之前**要等的时长（vc176）。
+     *
+     * 官方侧栏在手机上是一块全宽抽屉：内容区矩形 (0,275) 是全宽，但面板自己的
+     * tab 栏（「AI 浏览器 ✕」那一行，152~275）渲染得比我们这条 layout 上报更晚。
+     * 若立刻 VISIBLE，浏览器会先以「顶到状态栏、没有 tab 栏」的样子出现一帧，
+     * 用户描述成「AI 浏览器全屏，秒恢复正常大小」。等一小段时间让面板把 tab 栏
+     * 画出来，第一帧就是完整的面板样子。
+     */
+    private val paneShowDelayMs = 200L
+
+    /**
+     * 兜底：面板路径下如果**始终等不到矩形**（面板异常），也不能让浏览器永远不出现。
+     * 800ms 后无论如何显示一次。
+     */
+    private val paneShowFallbackMs = 800L
+
+    private val browserPaneHandler = Handler(Looper.getMainLooper())
+
+    /** 最后一次「面板矩形到达」的时刻（uptimeMillis）。见 [browserPaneDetach]。 */
+    private var lastPaneLayoutAt = 0L
+
+    /**
+     * 显示是否已排队。
+     *
+     * vc178：面板滑入是**动画**，期间每一帧都会上报矩形（真机日志 x: 3→22→42→…→675），
+     * 所以这里要「每来一次矩形就重置计时器」——动画期间计时器被不断推后，
+     * 动画停下来的那一帧之后再等 [paneShowDelayMs] 才显示。
+     */
+    private var paneShowScheduled = false
+
+    /** 延迟显示：等面板把 tab 栏画完再让浏览器出现（vc176）。 */
+    private val browserPaneShow = Runnable {
+        paneShowScheduled = false
+        aiBrowser?.let {
+            if (it.visibility != View.VISIBLE) {
+                it.visibility = View.VISIBLE
+                it.bringToFront()
+                Log.i(DshApplication.TAG, "AI 浏览器嵌入右侧栏面板（等 tab 栏就绪后显示）")
+            }
+        }
+    }
+
+    private val browserPaneDetach = Runnable {
+        aiBrowser?.let {
+            it.visibility = View.GONE
+            // ⚠️ 必须清掉嵌入矩形：否则面板关掉后 AI 再调工具打开时，
+            //   浏览器会出现在上一次那块（已经不存在的）面板位置。
+            it.clearEmbedRect()
+        }
+        // ⚠️ 必须复位：`openAiBrowserInPane` 只在 `!paneShowScheduled` 时排兜底显示，
+        //   这里不复位的话，收过一次之后「排兜底」这条路径就永久失效 ——
+        //   一旦面板某次没上报矩形，浏览器就再也不会出现（vc180 修）。
+        paneShowScheduled = false
+        paneAttached = false   // vc181：面板已卸下，工具再打开时该走全屏
+        Log.i(DshApplication.TAG, "AI 浏览器已收起（GONE + 清面板矩形）")
+    }
+
+    /**
      * 拿到（必要时创建）AI 浏览器实例。**必须在主线程调用。**
      *
      * 拆出来是为了给 [installBrowserBridge] 用：模型说「打开某个网址」时
@@ -1484,20 +1504,181 @@ class MainActivity : AppCompatActivity() {
         v.onPickFile = { cb ->
             launchFileChooser(multiple = false) { uris -> cb.onReceiveValue(uris) }
         }
+        // 系统栏让位：窗口是 edge-to-edge（enableEdgeToEdgeCompat），而 insets 只喂给
+        // webContainer。AI 浏览器挂在 root 上、MATCH_PARENT，**必须自己接 inset** ——
+        // 否则全屏打开时顶栏被状态栏压住（URL 栏 / ← → ⟳ 点不到）。
+        // 嵌入侧栏面板时由 AiBrowserView 自己把 inset 归零（面板矩形已在状态栏之下）。
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(v) { view, insets ->
+            val bars = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout(),
+            )
+            (view as com.dsh.android.browser.AiBrowserView).setSystemBarInsets(bars.top, bars.bottom)
+            insets
+        }
+        androidx.core.view.ViewCompat.requestApplyInsets(v)
         aiBrowser = v
         Log.i(DshApplication.TAG, "AI 浏览器实例已创建")
         return v
     }
 
-    /** 打开 AI 浏览器（覆盖在官方界面之上）。 */
+    /**
+     * 打开 AI 浏览器（**沿用当前布局，不清面板矩形**）。
+     *
+     * ⚠️ **本方法刻意不调 `clearEmbedRect()`。** 官方右侧栏面板的打开顺序是：
+     *   ① `aiBrowserLayout(rect)` —— 先把 WebView 摆到面板上并显示；
+     *   ② 再调 `openAiBrowser()` —— 加载首页。
+     *   （browser-pane/lib/client.js 的注释原话：「顺序不能反，反过来会闪一帧全屏」）
+     *   在这里清矩形会把 ① 刚摆好的面板矩形清成 MATCH_PARENT ⇒ 用户看到
+     *   「全屏闪一下再迅速缩回面板」（vc167~vc170 的真机回归，vc165 不闪正因
+     *   为那版不碰矩形）。要全屏请走 [openAiBrowserFullscreen]。
+     */
     fun openAiBrowser(url: String? = null) {
         val view = ensureAiBrowser() ?: return
-        view.visibility = View.VISIBLE
-        view.bringToFront()
+        // ★ 抬到启动层之上：启动层（overlay）**不收起、不置 dismissed**，
+        //   用户点了立刻就能上网；返回时露出底下（启动层，或已渲染好的 DSH 界面）。
+        //   elevation 必须设：FrameLayout 的绘制顺序按 elevation 排，
+        //   不设的话后 addView 的浏览器仍可能被带 elevation 的 overlay 盖住。
+        view.elevation = 100f
+        // ⚠️ vc177：**面板活跃时不要在这里显示**。
+        //   vc176 的实测（12:33:14）：
+        //     14.428 嵌入右侧栏面板: … visible=false   ← 首帧按新逻辑没显示
+        //     14.431 已打开                              ← 这里把它设成 VISIBLE，绕过了延迟
+        //   面板自己的 tab 栏（「AI 浏览器 ✕」那一行）这时还没画出来，于是浏览器先顶到
+        //   状态栏 → 用户看到「全屏闪一下再恢复正常大小」。
+        //   所以：面板活跃时交给 aiBrowserLayout 的延迟显示（paneShowDelayMs）；
+        //   只有启动页 / 工具（面板没开）才在这里立刻显示。
+        if (!paneActive()) {
+            view.visibility = View.VISIBLE
+            view.bringToFront()
+        } else if (!paneShowScheduled) {
+            paneShowScheduled = true
+            browserPaneHandler.postDelayed(browserPaneShow, paneShowDelayMs)
+        }
         if (url != null) view.loadUrl(url)
         else if (view.currentUrl().isEmpty()) view.loadUrl(com.dsh.android.browser.AiBrowserView.HOME_URL)
         notifyBrowserPane(visible = true)
-        Log.i(DshApplication.TAG, "AI 浏览器已打开: ${view.currentUrl()}")
+        Log.i(
+            DshApplication.TAG,
+            "AI 浏览器已打开: embedded=${view.isEmbedded()} insetTop=$insetTopPx url=${view.currentUrl()}",
+        )
+    }
+
+    /**
+     * 面板当前是否**处于挂载状态**（vc181，vc183 改判据）。
+     *
+     * 演进：
+     *  - vc175/180：`now - lastPaneLayoutAt < 800ms` —— ❌ 前端矩形不变就不上报，
+     *    面板静默 15 秒就被误判成"不在"（真机：面板明明开着，工具 open 仍 embedded=false）。
+     *  - vc181：显式 `paneAttached` 标志 + 5s 信任窗 —— ❌ 5s 仍然太短，同样翻车。
+     *  - vc183：**以 `AiBrowserView.isEmbedded()` 为主**（它由 applyEmbedRect/clearEmbedRect
+     *    直接维护，不受时间影响），`paneAttached` 作为或运算的补充。
+     */
+    private var paneAttached = false
+
+    /** 面板矩形的左边缘（物理 px）。面板「收起」时会被推到屏幕外（≈屏宽）。 */
+    private var lastPaneLeftPx = 0
+
+    /** 面板是否在屏幕内（vc185）：false = 已收起，浏览器在屏外「后台」渲染。 */
+    private var paneOnScreen = true
+
+    private fun paneActive(): Boolean {
+        val v = aiBrowser ?: return false
+        if (!v.isEmbedded()) return paneAttached
+        // 嵌入式时还要看矩形有没有被推到屏幕外（官方侧栏「收起」= translateX 移出画面，
+        // 面板 DOM 仍然挂着、继续上报矩形 —— vc183 真机：收起后矩形变成 @ (1280,275)，
+        // 于是工具打开时浏览器被摆到屏幕外，用户"看不见浏览器"）。
+        val w = binding.root.width
+        return w <= 0 || lastPaneLeftPx < (w * 0.5f).toInt()
+    }
+
+    /**
+     * 面板里的「打开」（vc178）：**只负责加载与通知，不在这里显示**。
+     *
+     * 显示时机完全交给 `aiBrowserLayout`：面板滑入是动画（真机日志 x 从 3 一路涨到 675），
+     * 期间每一帧都会上报矩形；等它稳定下来再显示，用户第一眼看到的就是面板里正常大小的浏览器。
+     *
+     * 兜底：万一矩形一条都没来（面板异常），[paneShowFallbackMs] 后也会显示一次。
+     */
+    private fun openAiBrowserInPane(url: String? = null) {
+        val view = ensureAiBrowser() ?: return
+        view.elevation = 100f
+        if (url != null) view.loadUrl(url)
+        else if (view.currentUrl().isEmpty()) view.loadUrl(com.dsh.android.browser.AiBrowserView.HOME_URL)
+        notifyBrowserPane(visible = true)
+        if (view.visibility != View.VISIBLE && !paneShowScheduled) {
+            paneShowScheduled = true
+            browserPaneHandler.postDelayed(browserPaneShow, paneShowFallbackMs)
+        }
+        Log.i(
+            DshApplication.TAG,
+            "AI 浏览器（面板路径）已就绪，等矩形稳定后显示: embedded=${view.isEmbedded()} " +
+                "insetTop=$insetTopPx url=${view.currentUrl()}",
+        )
+    }
+
+    /**
+     * 请求前端打开它自己的侧栏 tab（vc185）。
+     *
+     * 原生没有能力直接操作官方侧栏（那是页面内的 React 状态），所以只能发事件；
+     * 由 `browser-pane` 调官方 `tab.actions.openTab(kind)` —— 它会聚焦同 kind 的已有 tab，
+     * 必要时新建，并**展开折叠的侧栏**（官方语义：用户看不见的内容不算打开）。
+     */
+    private fun notifyBrowserOpenPane() {
+        if (!::web.isInitialized) return
+        val script = "window.dispatchEvent(new CustomEvent('dsh:browser-open-pane'))"
+        runCatching { web.evaluateJavascript(script, null) }
+            .onFailure { Log.w(DshApplication.TAG, "请求打开侧栏 tab 失败: ${it.message}") }
+        Log.i(DshApplication.TAG, "已请求前端打开侧栏「AI 浏览器」tab")
+    }
+
+    /**
+     * 模型工具路径（vc185）：**确保浏览器待在右侧栏面板里**，绝不抢全屏。
+     *
+     * - 面板已挂载（展开 / 收起都算）→ 复用同一块 WebView；收起时它在屏外，就是「后台」。
+     * - 面板没挂载 → 请前端 `openTab(kind)` 把侧栏展开并聚焦本 tab。
+     */
+    fun aiBrowserEnsurePane() {
+        runOnUiThread {
+            val v = ensureAiBrowser() ?: return@runOnUiThread
+            v.elevation = 100f
+            if (paneAttached) {
+                // 收起时 WebView 在屏外，仍然需要它是 VISIBLE 才能保持渲染（截图/读 DOM）
+                if (v.visibility != View.VISIBLE) {
+                    v.visibility = View.VISIBLE
+                    v.bringToFront()
+                }
+                Log.i(
+                    DshApplication.TAG,
+                    "工具复用面板实例: onScreen=$paneOnScreen embedded=${v.isEmbedded()} " +
+                        "url=${v.currentUrl()}",
+                )
+            } else {
+                Log.i(DshApplication.TAG, "工具请求面板：当前未挂载，请前端打开 tab")
+                notifyBrowserOpenPane()
+            }
+        }
+    }
+
+    /**
+     * 打开 AI 浏览器（**需要全屏时**：先清掉面板矩形，再打开）。
+     *
+     * 启动页入口与模型 `browser` 工具走这里 —— 这两条语义都是「用户要看见全屏」。
+     * 不清矩形的话，从面板模式切过来时浏览器会以**面板尺寸**出现在旧面板位置，
+     * 看起来就像「浏览器没打开」（真机现象：模型调 browser 工具后屏幕没反应，
+     * 其实角落里出现了一小块浏览器）。
+     *
+     * ⚠️ **但面板正开着时不能清（vc175）**：工具（open / read / screenshot…）
+     *   与启动页共用本方法，而面板 live 时前端每一帧都在上报面板矩形。这里清掉
+     *   会被下一帧立刻拉回 —— 屏幕上就是「全屏闪一下」，而且会把用户正在面板里
+     *   看的那一屏打断。所以只在**面板不活跃**时才清。
+     *   真机实测（vc174）：面板开着调 `browser open` 会打出
+     *   `AI 浏览器已打开: embedded=false` ⇒ 浏览器被拽成全屏，工具与面板互抢。
+     */
+    fun openAiBrowserFullscreen(url: String? = null) {
+        val view = ensureAiBrowser() ?: return
+        if (!paneActive()) view.clearEmbedRect()
+        openAiBrowser(url)
     }
 
     /** 当前 workspace 目录（截图等落盘用）。 */
@@ -1687,425 +1868,16 @@ class MainActivity : AppCompatActivity() {
      * 用户拒绝权限时退回 app 自己的外部目录 —— 那条路**不需要任何权限**，
      * 功能不至于整个不可用（与 `ensureStorageAccess()` 的取舍一致）。
      */
-    /**
-     * 是否真的能写公共外部存储。
-     *
-     * ⚠️ targetSdk 35 之后 `WRITE_EXTERNAL_STORAGE` 在 Android 11+ **恒为拒绝**，
-     *   拿它当判据会让「用户已授予『所有文件访问』」的机器也走 app 私有目录
-     *   （`/Android/data/.../files/Download`，文件管理器看不见）。真正的判据是
-     *   `Environment.isExternalStorageManager()`；API 30 以下才退回旧权限。
-     */
-    private fun hasFullStorageAccess(): Boolean =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            runCatching { Environment.isExternalStorageManager() }.getOrDefault(false)
-        } else {
-            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
-                PackageManager.PERMISSION_GRANTED
-        }
-
     private fun downloadTargetDir(): File {
-        if (hasFullStorageAccess()) {
+        val granted = checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) {
             @Suppress("DEPRECATION")
             val publicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
             if (publicDir != null && (publicDir.isDirectory || publicDir.mkdirs())) return publicDir
             Log.w(DshApplication.TAG, "公共下载目录不可用，改用 app 外部目录")
         }
         return getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir
-    }
-
-    private fun resolveLocalEngineUrl(rawUrl: String): String? {
-        val trimmed = rawUrl.trim()
-        if (trimmed.isEmpty()) return null
-        val base = web.currentUrl ?: "http://127.0.0.1:3080/"
-        val baseUri = runCatching { Uri.parse(base) }.getOrNull() ?: return null
-        val targetUri = runCatching {
-            if (trimmed.startsWith("/")) {
-                val bPort = if (baseUri.port > 0) baseUri.port else 3080
-                Uri.parse("http://127.0.0.1:$bPort$trimmed")
-            } else {
-                Uri.parse(trimmed)
-            }
-        }.getOrNull() ?: return null
-        if (targetUri.scheme?.lowercase() != "http") return null
-        if (targetUri.host != "127.0.0.1") return null
-        val basePort = if (baseUri.port > 0) baseUri.port else 3080
-        val targetPort = if (targetUri.port > 0) targetUri.port else basePort
-        if (targetPort != basePort) return null
-        if (targetUri.path != "/__dsh_android_mobile/present-file") return null
-        if (targetUri.getQueryParameter("ticket").isNullOrBlank()) return null
-        return targetUri.toString()
-    }
-
-    private fun sanitizeFileName(raw: String): String {
-        val base = raw.substringAfterLast('/').substringAfterLast('\\').trim()
-        val cleaned = base.replace(Regex("[\\x00-\\x1F\\x7F/:*?\"<>|]"), "_").trim('.')
-        return if (cleaned.isBlank()) "dsh-file" else cleaned.take(180)
-    }
-
-    private fun parseContentDispositionFilename(header: String?): String? {
-        if (header.isNullOrBlank()) return null
-        val utf8Match = Regex("filename\\*\\s*=\\s*UTF-8''([^;\\s]+)", RegexOption.IGNORE_CASE).find(header)
-        if (utf8Match != null) {
-            val decoded = runCatching { URLDecoder.decode(utf8Match.groupValues[1], "UTF-8") }.getOrNull()
-            if (!decoded.isNullOrBlank()) return sanitizeFileName(decoded)
-        }
-        val plainMatch = Regex("filename\\s*=\\s*\"?([^\";]+)\"?", RegexOption.IGNORE_CASE).find(header)
-        if (plainMatch != null) {
-            val valStr = plainMatch.groupValues[1].trim()
-            if (valStr.isNotEmpty()) return sanitizeFileName(valStr)
-        }
-        return null
-    }
-
-    private fun pruneOldSharedOpenFiles() {
-        val root = File(cacheDir, "shared-open")
-        if (!root.isDirectory) return
-        val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
-        root.listFiles()?.forEach { child ->
-            if (child.lastModified() < cutoff) {
-                runCatching { child.deleteRecursively() }
-            }
-        }
-    }
-
-    private fun guessMimeType(fileName: String, serverMime: String?): String {
-        val ext = fileName.substringAfterLast('.', "").lowercase()
-        if (ext.isNotEmpty()) {
-            val fromExt = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
-            if (!fromExt.isNullOrBlank()) return fromExt
-        }
-        val cleaned = serverMime?.substringBefore(';')?.trim()?.lowercase()
-        if (!cleaned.isNullOrBlank() && cleaned != "application/octet-stream") return cleaned
-        return when (ext) {
-            "md", "markdown" -> "text/markdown"
-            "json" -> "application/json"
-            "yaml", "yml" -> "text/yaml"
-            "log", "txt", "csv" -> "text/plain"
-            "apk" -> "application/vnd.android.package-archive"
-            else -> "*/*"
-        }
-    }
-
-    private fun uniqueFile(dir: File, name: String): File {
-        var candidate = File(dir, name)
-        if (!candidate.exists()) return candidate
-        val dot = name.lastIndexOf('.')
-        val stem = if (dot > 0) name.substring(0, dot) else name
-        val ext = if (dot > 0) name.substring(dot) else ""
-        for (i in 1..999) {
-            candidate = File(dir, "$stem ($i)$ext")
-            if (!candidate.exists()) return candidate
-        }
-        return File(dir, "$stem-${System.currentTimeMillis()}$ext")
-    }
-
-    private fun handlePresentedFile(url: String, fallbackName: String, mode: String) {
-        lifecycleScope.launch(Dispatchers.IO) {
-            val result = runCatching {
-                pruneOldSharedOpenFiles()
-                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 10_000
-                    readTimeout = 60_000
-                }
-                try {
-                    val code = conn.responseCode
-                    if (code != HttpURLConnection.HTTP_OK) error("HTTP $code")
-                    val finalName = parseContentDispositionFilename(conn.getHeaderField("Content-Disposition"))
-                        ?: fallbackName
-                    // 服务端对 action=reveal 不回文件流，改回 JSON {"reveal":"<dir>"}。
-                    if (conn.contentType.orEmpty().startsWith("application/json")) {
-                        val text = conn.inputStream.bufferedReader().use { it.readText() }
-                        val dir = runCatching { JSONObject(text).optString("reveal") }.getOrDefault("")
-                        if (dir.isBlank()) error("服务端未给出目录")
-                        Triple("reveal", "", dir)
-                    } else {
-                    val mime = guessMimeType(finalName, conn.contentType)
-                    // 与落盘/拉流并行：先把该 MIME 的查看候选焐热（IO 线程）。
-                    prefetchViewTargets(mime)
-                    if (mode == "save") {
-                        val savedPath = savePresentedToDownloads(finalName, mime, conn.inputStream)
-                        Triple("saved", finalName, savedPath)
-                    } else {
-                        val dir = File(cacheDir, "shared-open/${UUID.randomUUID()}").apply { mkdirs() }
-                        val outFile = File(dir, finalName)
-                        conn.inputStream.use { input -> outFile.outputStream().use { input.copyTo(it) } }
-                        Triple(mode, finalName, outFile.absolutePath + "|" + mime)
-                    }
-                    }
-                } finally {
-                    conn.disconnect()
-                }
-            }
-            withContext(Dispatchers.Main) {
-                result
-                    .onSuccess { (kind, name, payload) ->
-                        if (kind == "reveal") {
-                            revealContainingFolder(File(payload))
-                        } else if (kind == "saved") {
-                            Toast.makeText(this@MainActivity, "已保存 $name 到 $payload", Toast.LENGTH_LONG).show()
-                        } else {
-                            val sep = payload.lastIndexOf('|')
-                            val filePath = payload.substring(0, sep)
-                            val mime = payload.substring(sep + 1)
-                            launchExternalFileIntent(File(filePath), name, mime, kind == "share")
-                        }
-                    }
-                    .onFailure { e ->
-                        Log.w(DshApplication.TAG, "处理交付文件失败: $url", e)
-                        Toast.makeText(this@MainActivity, "文件处理失败：${e.message}", Toast.LENGTH_LONG).show()
-                    }
-            }
-        }
-    }
-
-    private fun savePresentedToDownloads(fileName: String, mime: String, input: java.io.InputStream): String {
-        // 已授予「所有文件访问」时直写公共目录：少两次 MediaProvider 往返，
-        // 文件管理器立刻能看到（不必等媒体扫描）。
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !hasFullStorageAccess()) {
-            return savePresentedViaMediaStore(fileName, mime, input)
-        }
-        val dir = File(downloadTargetDir(), "DSH").apply { mkdirs() }
-        val file = uniqueFile(dir, fileName)
-        input.use { src -> file.outputStream().use { src.copyTo(it) } }
-        return file.absolutePath
-    }
-
-    /** Android 10+：写公共 Download/DSH，不需要存储权限，系统文件管理器直接可见。 */
-    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
-    private fun savePresentedViaMediaStore(fileName: String, mime: String, input: java.io.InputStream): String {
-        val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-            put(MediaStore.Downloads.MIME_TYPE, if (mime == "*/*") "application/octet-stream" else mime)
-            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/DSH")
-            put(MediaStore.Downloads.IS_PENDING, 1)
-        }
-        val resolver = contentResolver
-        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-        if (uri != null) {
-            try {
-                resolver.openOutputStream(uri)?.use { out -> input.copyTo(out) }
-                    ?: error("无法打开 MediaStore 输出流")
-                val done = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
-                resolver.update(uri, done, null, null)
-                // 返回值一律是绝对路径：菜单里「显示文件位置」会拿它去定位目录。
-                // MediaStore 在重名时会加 (1)，那时这里的路径可能差一个后缀。
-                val dir = File(downloadTargetDir(), "DSH")
-                return File(dir, fileName).absolutePath
-            } catch (t: Throwable) {
-                runCatching { resolver.delete(uri, null, null) }
-                throw t
-            }
-        }
-        // MediaStore 不可用时退回归一化的公共/外部下载目录。
-        val dir = File(downloadTargetDir(), "DSH").apply { mkdirs() }
-        val file = uniqueFile(dir, fileName)
-        input.use { src -> file.outputStream().use { src.copyTo(it) } }
-        return file.absolutePath
-    }
-
-    /**
-     * 「打开」候选预热缓存：MIME → `queryIntentActivities` 结果。
-     *
-     * 为什么需要它：`Intent.createChooser` 在 Android 10+ 由独立的
-     * `com.android.intentresolver` 进程绘制，**首次**要冷启动那个进程并加载全部
-     * 候选图标（`text/plain` 的声明者常有十几个）。在拉流阶段（IO 线程）先把
-     * `PackageManager` 的解析与图标解码焐热，点「打开」时能少等一截。
-     *
-     * 只在 IO 线程写，主线程只读，所以用并发 Map。
-     */
-    private val viewTargetCache = java.util.concurrent.ConcurrentHashMap<String, List<ResolveInfo>>()
-
-    /** IO 线程调用：把某个 MIME 的查看候选算一次，顺带焐热图标缓存。 */
-    private fun prefetchViewTargets(mime: String) {
-        if (mime.isBlank() || mime == "*/*") return
-        runCatching {
-            val probe = Intent(Intent.ACTION_VIEW).apply { type = mime }
-            val list = packageManager.queryIntentActivities(probe, 0)
-            viewTargetCache[mime] = list
-            Log.i(DshApplication.TAG, "预热查看候选: $mime → ${list.size} 个")
-        }.onFailure { Log.w(DshApplication.TAG, "预热查看候选失败: $mime", it) }
-    }
-
-    private fun launchExternalFileIntent(file: File, fileName: String, mime: String, shareOnly: Boolean) {
-        val uri = FileProvider.getUriForFile(this, "${BuildConfig.APPLICATION_ID}.fileprovider", file)
-        launchUriIntent(uri, fileName, mime, shareOnly)
-    }
-
-    /**
-     * 给定一个 `content://` URI，走「预热缓存 + 唯一候选直开 + 多候选选择器」。
-     *
-     * 两条来路共用它：交付文件（FileProvider → cacheDir）与
-     * 工作区文件（externalstorage documents → /sdcard）。
-     */
-    private fun launchUriIntent(uri: Uri, fileName: String, mime: String, shareOnly: Boolean) {
-        if (shareOnly) {
-            val share = Intent(Intent.ACTION_SEND).apply {
-                type = mime
-                putExtra(Intent.EXTRA_STREAM, uri)
-                clipData = ClipData.newRawUri(fileName, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            runCatching { startActivity(Intent.createChooser(share, "分享 $fileName")) }
-                .onFailure {
-                    Log.w(DshApplication.TAG, "分享失败: $fileName", it)
-                    Toast.makeText(this, "无法分享文件：${it.message}", Toast.LENGTH_LONG).show()
-                }
-            return
-        }
-
-        // clipData 一并给上：省掉 chooser 的一次类型推断，也让部分 ROM 正确传递授权。
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, mime)
-            clipData = ClipData.newRawUri(fileName, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-
-        // 只有唯一候选时直接对它 startActivity —— 完全跳过 IntentResolver 进程。
-        val only = viewTargetCache[mime]?.takeIf { it.size == 1 }?.firstOrNull()
-        if (only != null) {
-            val direct = Intent(intent).apply {
-                component = ComponentName(only.activityInfo.packageName, only.activityInfo.name)
-            }
-            if (runCatching { startActivity(direct) }.isSuccess) {
-                Log.i(
-                    DshApplication.TAG,
-                    "直开 $fileName → ${only.activityInfo.packageName}/${only.activityInfo.name}",
-                )
-                return
-            }
-        }
-
-        // 本 App 没有声明 ACTION_VIEW，不会出现在自己的候选里，所以不必再排除。
-        val chooser = Intent.createChooser(intent, "打开 $fileName").apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        runCatching {
-            startActivity(chooser)
-        }.onFailure { e ->
-            if (!shareOnly && e is ActivityNotFoundException) {
-                val fallback = Intent(Intent.ACTION_SEND).apply {
-                    type = mime
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                runCatching { startActivity(Intent.createChooser(fallback, "分享 $fileName")) }
-                    .onFailure {
-                        Toast.makeText(this, "没有可用的外部应用打开 $fileName", Toast.LENGTH_LONG).show()
-                    }
-            } else {
-                Log.w(DshApplication.TAG, "拉起外部应用失败: $fileName", e)
-                Toast.makeText(this, "无法打开文件：${e.message}", Toast.LENGTH_LONG).show()
-            }
-        }
-    }
-
-    // ══ 工作区文件「用手机应用打开」（open-in-app 的原生落地）════════════
-    //
-    // 浏览器侧点「用手机应用打开 / 显示文件位置」时，服务端已把请求写进
-    // `$DSH_HOME/open-cmd.json`（见 dsh-android-mobile 宿主半的
-    // patchSessionController）。这里轮询消费它，转成 Android 的 Intent。
-    private var openCommandJob: kotlinx.coroutines.Job? = null
-
-    private fun startOpenCommandMailbox() {
-        if (openCommandJob != null) return
-        val box = File(filesDir, "home/.dsh/open-cmd.json")
-        openCommandJob = lifecycleScope.launch(Dispatchers.IO) {
-            var lastAt = 0L
-            while (isActive) {
-                try {
-                    if (box.isFile) {
-                        val at = box.lastModified()
-                        if (at != lastAt) {
-                            lastAt = at
-                            val text = runCatching { box.readText() }.getOrNull()
-                            box.delete()
-                            val obj = text?.let { runCatching { JSONObject(it) }.getOrNull() }
-                            val path = obj?.optString("path").orEmpty()
-                            val action = obj?.optString("action").orEmpty().ifBlank { "open" }
-                            if (path.isNotEmpty()) {
-                                Log.i(DshApplication.TAG, "收到原生打开请求: action=$action path=$path")
-                                withContext(Dispatchers.Main) { handleOpenCommand(path, action) }
-                            }
-                        }
-                    }
-                } catch (t: Throwable) {
-                    Log.w(DshApplication.TAG, "处理原生打开请求失败", t)
-                }
-                delay(700)
-            }
-        }
-        Log.i(DshApplication.TAG, "原生打开信箱已启动: ${box.absolutePath}")
-    }
-
-    /** 用本 App 的 FileProvider 生成一个能对外授权的 URI；路径超出 root 时返回 null。 */
-    private fun fileProviderUri(file: File): Uri? = runCatching {
-        FileProvider.getUriForFile(
-            this,
-            "${BuildConfig.APPLICATION_ID}.fileprovider",
-            file,
-        )
-    }.getOrNull()
-
-
-    private fun handleOpenCommand(path: String, action: String) {
-        val file = File(path)
-        if (!file.exists()) {
-            Toast.makeText(this, "文件不存在：$path", Toast.LENGTH_LONG).show()
-            return
-        }
-        if (action == "reveal") {
-            revealContainingFolder(if (file.isDirectory) file else file.parentFile)
-            return
-        }
-        if (file.isDirectory) {
-            revealContainingFolder(file)
-            return
-        }
-        val mime = guessMimeType(file.name, null)
-        prefetchViewTargets(mime)
-        // ⚠️ 不能用 externalstorage.documents 的 document URI：它要求调用方持有
-        //   MANAGE_DOCUMENTS 或持久授权，直接 startActivity 会抛
-        //   SecurityException（实测：UID 10643 does not have permission to
-        //   content://com.android.externalstorage.documents/document/primary%3A...）。
-        //   改用本 App 的 FileProvider：授权由我们自己的 provider 签发。
-        val uri = fileProviderUri(file)
-        if (uri != null) {
-            launchUriIntent(uri, file.name, mime, false)
-            return
-        }
-        Toast.makeText(this, "无法为该路径生成文件 URI：${file.absolutePath}", Toast.LENGTH_LONG).show()
-    }
-
-    /** 「在文件夹显示」：拉起系统文件管理器并定位到该目录。 */
-    private fun revealContainingFolder(dir: File?) {
-        if (dir == null) {
-            Toast.makeText(this, "该文件没有所在目录", Toast.LENGTH_SHORT).show()
-            return
-        }
-        // ① 先试文件管理器的根。（document 级 URI 会被 MANAGE_DOCUMENTS 拦，
-        //   root 级在部分 ROM 上放行；成不成这里实测不作保证，成功就当命中）。
-        val rootUri = Uri.parse("content://com.android.externalstorage.documents/root/primary")
-        val rootIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(rootUri, "vnd.android.document/root")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        if (runCatching { startActivity(rootIntent) }.isSuccess) {
-            Log.i(DshApplication.TAG, "已打开文件管理器根，目标目录: ${dir.absolutePath}")
-            return
-        }
-        // ② 都不行就老实告诉用户路径，并把它复制到剪贴板。
-        val copied = runCatching {
-            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("path", dir.absolutePath))
-            true
-        }.getOrDefault(false)
-        Toast.makeText(
-            this,
-            if (copied) "路径已复制：${dir.absolutePath}"
-            else "目录：${dir.absolutePath}",
-            Toast.LENGTH_LONG,
-        ).show()
     }
 
     /**
@@ -2604,7 +2376,10 @@ class MainActivity : AppCompatActivity() {
             Log.i(DshApplication.TAG, "侧边栏请求打开 AI 浏览器")
             // ⚠️ 必须显式写 this@MainActivity：本类是 inner class，直接调
             //   `openAiBrowser()` 会解析成自己 ⇒ 无限递归（StackOverflow）。
-            runOnUiThread { this@MainActivity.openAiBrowser() }
+            // ★ vc178：面板路径走 inPane 变体 —— **不在这里显示**，
+            //   等 `aiBrowserLayout` 把面板滑入动画的矩形稳定下来再显示，
+            //   否则浏览器会跟着动画从 x=3（全屏样子）一路缩到 x=675，就是主人说的「全屏闪一下」。
+            runOnUiThread { this@MainActivity.openAiBrowserInPane() }
         }
 
         /**
@@ -2651,15 +2426,39 @@ class MainActivity : AppCompatActivity() {
             val heightPx = (h * scale).toInt()
 
             runOnUiThread {
-                val view = ensureAiBrowser() ?: return@runOnUiThread
-                view.applyEmbedRect(left, top, widthPx, heightPx)
-                if (view.visibility != View.VISIBLE) {
-                    view.visibility = View.VISIBLE
-                    view.bringToFront()
+                // 面板还在报矩形 ⇒ 刷新「最后活跃时刻」并取消待隐藏（vc173 静默窗口判据）
+                lastPaneLayoutAt = SystemClock.uptimeMillis()
+                paneAttached = true   // vc181：显式挂载标志（面板开着这个就是 true）
+                lastPaneLeftPx = left // vc184：记录左边缘，用来判断面板有没有滑出屏幕
+                browserPaneHandler.removeCallbacks(browserPaneDetach)
+                // ⚠️ vc185：矩形跑到屏外**不再按收起处理** —— 那是「面板已收起」，
+                //   浏览器正好在屏外做**后台**渲染（AI 要能继续 read/screenshot）。
+                //   只有「用户点 ✕ / 切走 tab」（前端 detachNow）才真正收起。
+                val rootW = binding.root.width
+                val offscreen = rootW > 0 && left > (rootW * 0.5f).toInt()
+                if (offscreen != !paneOnScreen) {
+                    paneOnScreen = !offscreen
                     Log.i(
                         DshApplication.TAG,
-                        "AI 浏览器嵌入右侧栏面板: ${widthPx}x${heightPx} @ ($left,$top) scale=$scale",
+                        if (offscreen) "面板已收起（矩形在屏外 left=$left）⇒ 后台模式"
+                        else "面板已展开（left=$left）⇒ 前台显示",
                     )
+                }
+                val view = ensureAiBrowser() ?: return@runOnUiThread
+                view.applyEmbedRect(left, top, widthPx, heightPx)
+                Log.i(
+                    DshApplication.TAG,
+                    "AI 浏览器嵌入右侧栏面板: ${widthPx}x${heightPx} @ ($left,$top) scale=$scale" +
+                        " visible=${view.visibility == View.VISIBLE}",
+                )
+                if (view.visibility != View.VISIBLE) {
+                    // ⚠️ vc178：面板滑入是**动画**（真机日志 x: 3→22→42→…→675），
+                    //   期间每一帧都会上报矩形。所以每来一次就**重置**计时器：
+                    //   动画期间浏览器不显示，动画停下来的那一帧之后再等
+                    //   [paneShowDelayMs] 才出现 —— 用户第一眼看到的就是面板里正常大小的浏览器。
+                    paneShowScheduled = true
+                    browserPaneHandler.removeCallbacks(browserPaneShow)
+                    browserPaneHandler.postDelayed(browserPaneShow, paneShowDelayMs)
                 }
             }
         }
@@ -2676,16 +2475,49 @@ class MainActivity : AppCompatActivity() {
         override fun aiBrowserState(): String =
             if (isAiBrowserVisible()) "visible" else "hidden"
 
+        /**
+         * 真卸载（点 tab 的 ✕ / 切到别的 tab）：**同一帧**收起，不等静默窗口（vc176）。
+         *
+         * 静默窗口（vc173）是为「chip 与正文互打」兜底的；vc174 已把那个循环从前端根除，
+         * 所以真卸载不需要再等 —— 用户预期「面板没了，浏览器也立刻没了」，
+         * 而不是在原地停 0.8 秒挡住新 tab 的内容。
+         */
+        /**
+         * 工具路径（vc185）：确保浏览器待在右侧栏面板里（收起时即后台）。
+         *
+         * ⚠️ 与 aiBrowserDetachNow 一样必须单独暴露：`@JavascriptInterface`
+         *   只认本类里带注解的方法，PageBridge 上加方法页面看不到。
+         */
+        override fun aiBrowserEnsurePane() {
+            runOnUiThread { this@MainActivity.aiBrowserEnsurePane() }
+        }
+
+        override fun aiBrowserDetachNow() {
+            runOnUiThread {
+                browserPaneHandler.removeCallbacks(browserPaneDetach)
+                browserPaneHandler.removeCallbacks(browserPaneShow)
+                paneShowScheduled = false
+                browserPaneDetach.run()
+            }
+        }
+
         override fun aiBrowserDetach() {
             // 只隐藏，不销毁：页面状态与登录态保留，下次开 tab 还是原样。
+            // ⚠️ **静默窗口判据（vc173）**：browser-pane 的 useEffect 存在**持续**的
+            //   「挂载 → cleanup → 再挂载」循环，相邻 layout 间隔在 0.3~1.6s 震荡
+            //   （vc172 的固定 350ms 防抖盖不住它，照样闪）。所以这里只按「距离上次
+            //   layout 多久」决定等多久：只要循环还在跑，永远有 layout 刷新
+            //   lastPaneLayoutAt，等待时间就一直被推后 ⇒ 不隐藏；真收起后静默
+            //   paneQuietMs 才 GONE。
             runOnUiThread {
-                aiBrowser?.let {
-                    it.visibility = View.GONE
-                    // ⚠️ 必须清掉嵌入矩形：否则面板关掉后 AI 再调工具打开时，
-                    //   浏览器会出现在上一次那块（已经不存在的）面板位置。
-                    it.clearEmbedRect()
-                }
-                Log.i(DshApplication.TAG, "AI 浏览器已随面板收起")
+                browserPaneHandler.removeCallbacks(browserPaneDetach)
+                val quiet = SystemClock.uptimeMillis() - lastPaneLayoutAt
+                val wait = if (quiet >= paneQuietMs) 0L else paneQuietMs - quiet
+                browserPaneHandler.postDelayed(browserPaneDetach, wait)
+                Log.i(
+                    DshApplication.TAG,
+                    "AI 浏览器待收起（静默窗口 ${paneQuietMs}ms，已静默 ${quiet}ms，等待 ${wait}ms）",
+                )
             }
         }
 
@@ -2955,95 +2787,49 @@ class MainActivity : AppCompatActivity() {
 
         override fun runtimeDeltaApply(): Boolean = RuntimeDelta.applyAsync(filesDir)
 
-        override fun externalOpenState(): String = JSONObject()
-            .put("supported", true)
-            .put("modes", org.json.JSONArray().put("open").put("save").put("share"))
-            .toString()
-
-        override fun openPresentedFile(relativeUrl: String, filename: String, mode: String): Boolean {
-            val resolved = resolveLocalEngineUrl(relativeUrl) ?: return false
-            val safeMode = when (mode.lowercase()) {
-                "save" -> "save"
-                "share" -> "share"
-                "reveal" -> "reveal"
-                else -> "open"
+        /* ── R2 本地桥（2026-12-06）：context-menu ③④⑥⑦ 的落点 ───────────────────
+           前端 mobile-ui 的合并层读 localFileBridgeState() 决定哪些项可点：
+             save  = saveLocalFile 可用（⑥ 下载、④ 的前半段）
+             open  = openLocalFile / openLocalFileChooser 可用（③ 在文件夹显示、④ 打开）
+             saveAs= saveLocalFileAs 可用（⑦ 另存为，vc164 起 ACTION_CREATE_DOCUMENT）
+           ⚠️ saveLocalFile 会在 JS 线程同步复制文件（小文件没问题，大文件会短暂卡界面）。 */
+        override fun localFileBridgeState(): String =
+            "{\"save\":true,\"saveAs\":true,\"open\":true,\"share\":true}"
+        override fun saveLocalFile(url: String, name: String): String? =
+            LocalFileBridge.saveToDownloads(this@MainActivity, url, name)
+        /** ⑦「另存为」：SAF 建文档（ACTION_CREATE_DOCUMENT），写盘在 Activity 回调里做。 */
+        override fun saveLocalFileAs(url: String, name: String): Boolean {
+            val abs = LocalFileBridge.resolvePath(url) ?: return false
+            val safe = LocalFileBridge.sanitize(name.ifBlank { abs.substringAfterLast('/') })
+            saveDocumentPending = abs to safe
+            runOnUiThread {
+                runCatching { saveDocumentLauncher.launch(LocalFileBridge.createDocumentIntent(safe)) }
+                    .onFailure {
+                        saveDocumentPending = null
+                        Log.w(DshApplication.TAG, "另存为拉起失败: ${it.message}")
+                    }
             }
-            val fallbackName = sanitizeFileName(filename.ifBlank { "dsh-file" })
-            handlePresentedFile(resolved, fallbackName, safeMode)
+            return true   /* 异步拉起，乐观返回（真实结果走 Toast + 日志） */
+        }
+        override fun openLocalFile(path: String): Boolean {
+            val abs = LocalFileBridge.resolvePath(path) ?: return false
+            runOnUiThread { LocalFileBridge.openFile(this@MainActivity, abs) }
+            return true   /* 异步拉起，乐观返回 */
+        }
+
+        /** vc163：与 openLocalFile 同义（ACTION_VIEW「打开方式」），不再走 ACTION_SEND。 */
+        override fun openLocalFileChooser(path: String): Boolean {
+            val abs = LocalFileBridge.resolvePath(path) ?: return false
+            runOnUiThread { LocalFileBridge.openChooser(this@MainActivity, abs) }
             return true
         }
 
-        override fun savePresentedBytes(
-            base64: String,
-            filename: String,
-            mime: String,
-            mode: String,
-        ): String {
-            val name = sanitizeFileName(filename.ifBlank { "dsh-file" })
-            val safeMime = mime.ifBlank { "application/octet-stream" }
-            val bytes = runCatching {
-                android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
-            }.getOrElse { t ->
-                Log.w(DshApplication.TAG, "交付文件字节解码失败: $name", t)
-                return JSONObject()
-                    .put("status", "error")
-                    .put("message", "内容解码失败")
-                    .toString()
-            }
-            if (bytes.isEmpty()) {
-                return JSONObject().put("status", "error").put("message", "内容为空").toString()
-            }
-            if (bytes.size > maxBridgeSaveBytes) {
-                return JSONObject()
-                    .put("status", "error")
-                    .put("message", "文件超过 ${maxBridgeSaveBytes / 1024 / 1024} MB")
-                    .toString()
-            }
-            if (mode.equals("saveAs", ignoreCase = true)) {
-                pendingSave = PendingSave(name, safeMime, bytes)
-                // launcher.launch 必须在主线程；本方法跑在 WebView 的 JS 线程上。
-                Handler(Looper.getMainLooper()).post { startCreateDocument(name, safeMime) }
-                return JSONObject().put("status", "requested").toString()
-            }
-            return runCatching {
-                val savedPath = savePresentedToDownloads(
-                    name,
-                    safeMime,
-                    java.io.ByteArrayInputStream(bytes),
-                )
-                Log.i(DshApplication.TAG, "下载落盘: $savedPath (${bytes.size} 字节)")
-                JSONObject()
-                    .put("status", "saved")
-                    .put("path", savedPath)
-                    .toString()
-            }.getOrElse { t ->
-                Log.w(DshApplication.TAG, "下载落盘失败: $name", t)
-                JSONObject()
-                    .put("status", "error")
-                    .put("message", t.message ?: "保存失败")
-                    .toString()
-            }
+        /** vc163 新增：ACTION_SEND「分享」面板，直接对工作区原文件签 URI，不复制。 */
+        override fun shareLocalFile(url: String, name: String): Boolean {
+            runOnUiThread { LocalFileBridge.shareFile(this@MainActivity, url, name) }
+            return true   /* 异步拉起，乐观返回 */
         }
 
-        /** 起系统「另存为」界面（ACTION_CREATE_DOCUMENT）。 */
-        private fun startCreateDocument(name: String, mime: String) {
-            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                // ⚠️ 不能用 `type = mime`：Java 的 setType 返回 Intent，不是 void，
-                //    Kotlin 不会把它合成属性，只能调方法。
-                setType(mime)
-                putExtra(Intent.EXTRA_TITLE, name)
-            }
-            runCatching { saveAsLauncher.launch(intent) }.onFailure { t ->
-                pendingSave = null
-                Log.w(DshApplication.TAG, "另存为启动失败: $name", t)
-                Toast.makeText(
-                    this@MainActivity,
-                    "无法打开文件选择器：${t.message}",
-                    Toast.LENGTH_LONG,
-                ).show()
-            }
-        }
         /** 插件安装落点（必须与 EngineManager.ensureMobileUi 一致）。 */
         private val pluginInstallDir: java.io.File
             get() = java.io.File(filesDir, "home/.dsh/mobile-ui/dsh-android-mobile")
@@ -3713,6 +3499,50 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
+     * ⑦「另存为」：SAF 建文档 + 结果回写。
+     *
+     * 用户在系统文件选择器里挑完目录后，系统回一个**可写**的 `content://` URI；
+     * 到这一刻才把工作区源文件写进去。所以整件事必须分两段，中间隔着一次交互：
+     *
+     * ```text
+     * 前端 saveLocalFileAs(url,name)
+     *   → StatusBridge.saveLocalFileAs  ：记 pending(url,name)，主线程 launch(ACTION_CREATE_DOCUMENT)
+     *   → saveDocumentLauncher 回调     ：拿到 target URI，后台线程 copyToUri，Toast 结果
+     * ```
+     *
+     * `pending` 必须落在 Activity 上（回调不知道是谁发起的请求），与
+     * [fileChooserResultSink] 同一个套路。取消 / 失败 / 成功三条路径都要留痕，
+     * 否则用户点完「保存」什么都不发生。
+     */
+    private var saveDocumentPending: Pair<String, String>? = null
+    private val saveDocumentLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val pending = saveDocumentPending
+        saveDocumentPending = null
+        val target = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || target == null) {
+            Log.i(DshApplication.TAG, "另存为：用户取消")
+            return@registerForActivityResult
+        }
+        if (pending == null) {
+            Log.w(DshApplication.TAG, "另存为：没有待写源文件（pending 丢了）")
+            return@registerForActivityResult
+        }
+        Thread {
+            val ok = LocalFileBridge.copyToUri(this, pending.first, target)
+            Log.i(DshApplication.TAG, "另存为 ok=$ok target=$target src=${pending.first}")
+            runOnUiThread {
+                Toast.makeText(
+                    this,
+                    if (ok) "已另存为：${pending.second}" else "另存为失败",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }.start()
+    }
+
+    /**
      * 文件选择结果。`resultCode`/`data` 一律要回给内核 —— **成功、取消、失败
      * 三条路径都必须回调**，漏掉任何一条都会让页面永久卡在等待状态。
      *
@@ -4008,6 +3838,24 @@ class MainActivity : AppCompatActivity() {
         overlayHandler.removeCallbacks(paintTimeoutRunnable)
         paintPending = false
         webViewPainted = false
+        setBootBackdrop(true)
+    }
+
+    /** 「页面还没首帧」期间是否已经铺上启动底图（避免每次 reset 都新建 Drawable）。 */
+    private var bootBackdropOn = false
+
+    /**
+     * 未首帧期间给 `webContainer` 铺启动底图。
+     *
+     * 为什么需要：万一还有一条我们没料到的路径把启动层丢掉了，用户看到的是
+     * 启动页那张渐变底图，而不是纯黑（`root` 的背景是 `#0F1115`）。这是**可诊断性**：
+     * 纯黑屏只能连电脑抓 logcat 才知道发生了什么，底图至少能让人判断"卡在启动期"。
+     */
+    private fun setBootBackdrop(on: Boolean) {
+        if (bootBackdropOn == on) return
+        bootBackdropOn = on
+        if (on) binding.webContainer.setBackgroundResource(R.drawable.boot_background)
+        else binding.webContainer.background = null
     }
 
     /**
@@ -4054,6 +3902,10 @@ class MainActivity : AppCompatActivity() {
             //   ```
             //   两件事叠加才让用户彻底卡住，只放宽判定窗口治不了本。
             firstFrameReallyArrived = true
+            /* 真首帧到了 ⇒ 页面自己能画了，启动底图退场。
+               ⚠️ 这一句**必须无条件**执行：兜底超时可能已经把 webViewPainted 置 true，
+                  下面那个 if 就不会进，底图会一直留在 webContainer 上。 */
+            setBootBackdrop(false)
             if (!webViewPainted) {
                 webViewPainted = true
                 paintPending = false
@@ -4096,8 +3948,13 @@ class MainActivity : AppCompatActivity() {
         binding.overlayText.text = text
         // 只有**错误态**才给点击出口：正常启动期不给 —— 那时界面还没渲染好，
         // 让用户误点一下就把启动层收掉，只会提前露出白屏。
-        // 错误态下界面已经确认起不来，点一下至少能让人自己看看（或按返回退出）。
-        binding.overlay.setOnClickListener(if (isError) View.OnClickListener { hideOverlay() } else null)
+        //
+        // ⚠️ 错误态的点击**不再**是「收掉启动层」：错误态的前提是引擎起不来，
+        //   遮罩一收底下**永远**不会有内容 ⇒ 永久黑屏（真机复现：点一下/滑一下就黑，
+        //   只能杀进程）。改成打开运行日志 —— 用户能当场看到失败原因，屏幕也不会变黑洞。
+        binding.overlay.setOnClickListener(
+            if (isError) View.OnClickListener { openLogViewer("overlay") } else null,
+        )
         binding.overlayText.setTextColor(
             if (isError) Color.parseColor("#FF8A8A") else Color.parseColor("#8FA3C0")
         )
@@ -4574,6 +4431,19 @@ class MainActivity : AppCompatActivity() {
      */
     private fun hideOverlay() {
         if (overlayDismissed) return
+        /* ⚠️ **不许在「页面还没提交首帧」时丢弃启动层**：底下是空的，丢掉的瞬间就是黑屏。
+           这条路真机踩过两次 —— ①启动页「AI 浏览器」入口先 hideOverlay 再开浏览器；
+           ②错误态把整块遮罩做成「点一下继续」。
+
+           ⚠️ 判据必须是 webViewPainted，不是 firstFrameReallyArrived：
+             · 真首帧回调（awaitWebViewPainted.done）→ webViewPainted = true
+             · 1.5s 兜底超时（paintTimeoutRunnable）→ 也置 webViewPainted = true
+               （那是「本机内核常走的正常慢帧」，日志里写着"属正常慢帧"）
+           用 firstFrameReallyArrived 会把慢帧机型**永久卡在启动页**。 */
+        if (!webViewPainted) {
+            Log.i(DshApplication.TAG, "跳过收启动层：页面尚未提交首帧（等真首帧或兜底）")
+            return
+        }
         overlayDismissed = true
         // 启动层收起 = 页面底色开始可见，此时才把系统栏交给页面底色
         // （之前一直保持 themes.xml 的深色，与深色启动页一致）。
@@ -4815,7 +4685,10 @@ class MainActivity : AppCompatActivity() {
                         //   后者只创建、`visibility = GONE`，模型操作了用户却**什么都
                         //   看不见** —— 那正好违背「用户可以旁观」这个前提。
                         //   `openAiBrowser` 会显示 + bringToFront + 收起把手。
-                        openAiBrowser()
+                        // ★ vc185：工具的语义改成「待在右侧栏面板里」——
+                        //   面板没开就请前端 openTab 打开它；面板收起时就在屏外后台操作。
+                        //   **不再抢全屏**（主人明确否掉了那种体验）。
+                        aiBrowserEnsurePane()
                         return aiBrowser
                     }
 
@@ -4894,6 +4767,9 @@ class MainActivity : AppCompatActivity() {
         // ⚠️ 渲染进程恢复的退避定时器同样要清：留着它会在 Activity 销毁后
         //   继续重载一个已经拆掉的 Web 视图。
         rendererHandler.removeCallbacksAndMessages(null)
+        // ⚠️ 面板 detach 的防抖定时器同理：留着它会在 Activity 销毁后 GONE
+        //   一个已经拆掉的 AI 浏览器视图（vc172）。
+        browserPaneHandler.removeCallbacksAndMessages(null)
         // ⚠️ 必须清掉：Web 视图随 Activity 一起销毁，留着这些闭包会让气泡
         //   对着一具"尸体"调 evaluateJavascript（静默无效，用户以为发成功了）。
         FloatingBubble.sendText = null

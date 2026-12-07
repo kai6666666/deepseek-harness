@@ -680,6 +680,10 @@ class GeckoWebHost(
                     // AI 浏览器嵌入定位：前端量出面板矩形后高频上报（ResizeObserver）。
                     "aiBrowserLayout" -> b.aiBrowserLayout(args.optString(0, ""))
                     "aiBrowserDetach" -> b.aiBrowserDetach()
+                    // 真卸载（点 tab 的 ✕ / 切 tab）：同一帧收起（vc178）。
+                    "aiBrowserDetachNow" -> b.aiBrowserDetachNow()
+                    // 工具路径（vc185）：确保浏览器待在右侧栏面板里（收起时 = 后台）。
+                    "aiBrowserEnsurePane" -> b.aiBrowserEnsurePane()
                     "aiBrowserState" -> b.aiBrowserState()
                     // 甩动手感三开关（见「悬浮气泡」设置页）。
                     "bubbleSetThrow" -> b.bubbleSetThrow(args.optBoolean(0))
@@ -704,6 +708,17 @@ class GeckoWebHost(
                     // 剪贴板（登录页「复制登录链接」）。⚠️ 与 system 版逐条对齐。
                     "writeClipboard" -> b.writeClipboard(args.optString(0, ""))
                     "pageDiag" -> b.pageDiag(args.optString(0, ""))
+                    /* ── R2 本地桥（2026-12-06）：与 system 版逐条对齐 ──────────────
+                       ⚠️ 还差两件（Gecko 专用）：
+                         1) `localFileBridgeState` 要走快照推送（不在本 when 里）
+                         2) content.js 垫片要补这 5 个方法
+                       当前真机跑的是 system flavor，这里先把动作型调用打通。 */
+                    "saveLocalFile" -> b.saveLocalFile(args.optString(0, ""), args.optString(1, ""))
+                    "saveLocalFileAs" -> b.saveLocalFileAs(args.optString(0, ""), args.optString(1, ""))
+                    "openLocalFile" -> b.openLocalFile(args.optString(0, ""))
+                    "openLocalFileChooser" -> b.openLocalFileChooser(args.optString(0, ""))
+                    /* vc163：③「分享」= ACTION_SEND 面板（不复制文件，直接签工作区原文件）。 */
+                    "shareLocalFile" -> b.shareLocalFile(args.optString(0, ""), args.optString(1, ""))
                     "rootRecheck" -> b.rootRecheck()
                     // Shizuku（uid 2000 的第二条来源，见 ShizukuChannel）。
                     // ⚠️ 与 system 版白名单必须逐条对齐，理由见下面那段的说明。
@@ -754,17 +769,6 @@ class GeckoWebHost(
                         }
                         appendDownloadChunk(args.optString(0))
                     }
-                    "openPresentedFile" -> b.openPresentedFile(
-                        args.optString(0, ""),
-                        args.optString(1, ""),
-                        args.optString(2, "open"),
-                    )
-                    "savePresentedBytes" -> b.savePresentedBytes(
-                        args.optString(0, ""),
-                        args.optString(1, ""),
-                        args.optString(2, ""),
-                        args.optString(3, "download"),
-                    )
                     "downloadEnd" -> finishDownload()
                     "downloadError" -> {
                         // 页面侧拿不到数据（401/403/网络）。必须明确记日志：
@@ -815,6 +819,11 @@ class GeckoWebHost(
             // ⚠️ 必须进快照：无障碍授权是在**另一个 Activity** 里给的，用户授权完
             //   回到设置页，页面拿到的若还是旧缓存，就会一直显示「还差一步：去开权限」。
             .put("keyboardAvoid", callbacks.bridge.keyboardAvoidState())
+            // 本地文件桥能力探针（JSON 文本）。页面侧 `bridge.localFileBridgeState()`
+            // 是**同步**读取，而 native messaging 只能异步 —— 与 root/bubble 同一套缓存语义。
+            // ⚠️ 不推这一条，Gecko flavor 下 context-menu 的 ③④⑥⑦ 永远是灰的
+            //   （前端只认探针，不做 typeof 猜测）。
+            .put("localFile", callbacks.bridge.localFileBridgeState())
         postToExtension(msg)
     }
 

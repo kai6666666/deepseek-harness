@@ -108,6 +108,41 @@ window.__ModuleLoader__.load({
 		 * @param {object} props - 座位注入的 hook 上下文。
 		 * @returns {object} React 元素。
 		 */
+		/**
+		 * 座位包装器（vc174）：**只让「正文」实例去碰浏览器**。
+		 *
+		 * `BrowserPane` 内部要用 `useTabInfo()` 才能拿到 tab 的 actions，而标题栏的
+		 * chip *与* 正文用的是**同一个组件** —— 组件内部在跑完全部 hooks 之后才
+		 * `if (isTitleChip) return e("span", ...)`。也就是说 **chip 实例同样执行了整个
+		 * useEffect**：它会 `openAiBrowser()`、每帧 `aiBrowserLayout()`，卸载时还会
+		 * `aiBrowserDetach()`。
+		 *
+		 * 结果就是 chip 每次重渲染（切 tab、标题变化、React 重挂）都和正文实例互相打架：
+		 * 正文刚把面板矩形摆好，chip 的 cleanup 把浏览器 detach 掉，下一帧正文又 layout
+		 * 回来 —— 屏幕上就是「浏览器闪一下没了又回来」。
+		 *
+		 * 所以在**外层**先判 chip：chip 只渲染一行字，根本不挂载 `BrowserPane`（不跑
+		 * 任何 hook、不碰桥）；只有正文才挂载有状态的那一半。
+		 *
+		 * @param {object} props - 座位注入的 hook 上下文。
+		 * @returns {object} React 元素。
+		 */
+		function BrowserPaneSeat(props) {
+			const React = require("react");
+			const useTabInfo = props && props.useTabInfo;
+			let isTitle = false;
+			if (typeof useTabInfo === "function") {
+				try {
+					const info = useTabInfo();
+					isTitle = !!(info && info.title);
+				} catch (error) {
+					// tab 尚未 commit 时会抛，按「不是 chip」处理
+					isTitle = false;
+				}
+			}
+			if (isTitle) return React.createElement("span", null, "AI 浏览器");
+			return React.createElement(BrowserPane, props);
+		}
 		function BrowserPane(props) {
 			// ⚠️ `useTabInfo` **必须作为形参声明**才能拿到。
 			//   渲染器只把「槽位声明的 hook 依赖」展开成同名 props
@@ -189,6 +224,9 @@ window.__ModuleLoader__.load({
 						h: Math.round(rect.height),
 						vw: Math.round(window.innerWidth),
 						vh: Math.round(window.innerHeight),
+						// vc185：面板是「展开」还是「收起」（收起时官方只是把它 translateX 移出画面，
+						//   DOM 还挂着、矩形还会上报）。原生据此判断浏览器此刻是不是「后台」。
+						expanded: !(tabInfo && tabInfo.sidebar && tabInfo.sidebar.expanded === false),
 					});
 				};
 				rectPayloadRef.current = rectPayload;
@@ -203,7 +241,10 @@ window.__ModuleLoader__.load({
 					lastPayload = "";
 					if (resetPhase) setPhase("idle");
 					try {
-						if (typeof bridge.aiBrowserDetach === "function") bridge.aiBrowserDetach();
+						// vc176：真卸载（点 tab 的 ✕ / 切到别的 tab）要**立刻**收起，
+						// 不能等静默窗口 —— 否则面板已经没了、浏览器还在原地挡着新 tab。
+						if (typeof bridge.aiBrowserDetachNow === "function") bridge.aiBrowserDetachNow();
+						else if (typeof bridge.aiBrowserDetach === "function") bridge.aiBrowserDetach();
 					} catch (error) {
 						/* 面板正在收起 / 已卸载，忽略 */
 					}
@@ -244,7 +285,11 @@ window.__ModuleLoader__.load({
 				};
 
 				const startLoop = () => {
-					if (raf) return;
+					// vc182：**不能** `if (raf) return` —— cleanup 里没把 raf 清零时，
+					//   残留的句柄会让「already 已打开」这条路径的循环永远起不来，
+					//   表现就是面板卡在「正在打开浏览器…」，而且一条桥日志都没有。
+					if (raf) window.cancelAnimationFrame(raf);
+					raf = 0;   // vc182：必须清零，否则下次挂载 startLoop 会被残值挡住
 					raf = window.requestAnimationFrame(tick);
 				};
 
@@ -279,6 +324,27 @@ window.__ModuleLoader__.load({
 				};
 
 				window.addEventListener(STATE_EVENT, onState);
+				/**
+				 * 原生请求「打开本 tab」（vc185）。
+				 *
+				 * 场景：模型在 DSH 里调 browser 工具（open/read/screenshot），而侧栏面板还没开。
+				 * 原生没有能力自己开官方侧栏 tab，于是发这个事件，由我们调官方的
+				 * `tab.actions.openTab(kind)` —— 它会聚焦同 kind 的已有 tab、必要时新建，
+				 * 并把折叠的侧栏展开（官方语义：用户看不见的内容不算打开）。
+				 */
+				const onOpenPane = () => {
+					try {
+						const actions = tabInfo && tabInfo.tab && tabInfo.tab.actions;
+						if (actions && typeof actions.openTab === "function") {
+							actions.openTab(TAB_KIND, { revealIfOpened: true });
+							return;
+						}
+						console.warn("[dsh-android-browser-pane] 官方前端没有 tab.actions.openTab，无法自动打开面板");
+					} catch (error) {
+						console.warn("[dsh-android-browser-pane] 打开侧栏 tab 失败:", error && error.message);
+					}
+				};
+				window.addEventListener("dsh:browser-open-pane", onOpenPane);
 
 				// 尺寸 / 位置突变时的兜底（键盘弹出、旋转、侧栏拖宽）。
 				// 正常跟随靠 tick，这里只负责在隐藏状态下也别漏掉首次布局。
@@ -307,6 +373,9 @@ window.__ModuleLoader__.load({
 				if (already) {
 					liveRef.current = true;
 					setPhase("live");
+					// vc182：先**同步**推一次矩形。rAF 在某些状态下会被节流/暂停，
+					//   只靠循环首帧上报的话，面板会卡在「正在打开浏览器…」。
+					push();
 					startLoop();
 				} else {
 					// 用一帧的延迟让面板先完成首次布局，否则量到的是 0×0。
@@ -333,11 +402,15 @@ window.__ModuleLoader__.load({
 					detachRef.current = null;
 					if (raf) window.cancelAnimationFrame(raf);
 					window.removeEventListener(STATE_EVENT, onState);
+					window.removeEventListener("dsh:browser-open-pane", onOpenPane);
 					window.removeEventListener("resize", onViewport);
 					window.removeEventListener("orientationchange", onViewport);
 					// tab 切走 / 面板卸载：把浏览器收起来（只隐藏，状态保留）。
 					try {
-						if (typeof bridge.aiBrowserDetach === "function") bridge.aiBrowserDetach();
+						// vc176：真卸载（点 tab 的 ✕ / 切到别的 tab）要**立刻**收起，
+						// 不能等静默窗口 —— 否则面板已经没了、浏览器还在原地挡着新 tab。
+						if (typeof bridge.aiBrowserDetachNow === "function") bridge.aiBrowserDetachNow();
+						else if (typeof bridge.aiBrowserDetach === "function") bridge.aiBrowserDetach();
 					} catch (error) {
 						/* 面板已经在拆，什么都做不了 */
 					}
@@ -408,6 +481,32 @@ window.__ModuleLoader__.load({
 		 * @param {object} ctx - 客户端插件上下文。
 		 */
 		function install(ctx) {
+			// vc186：**必须在 install 阶段就注册**「请打开本 tab」的监听。
+			//   组件内部的监听只在该 tab 已经挂载时存在 —— 而模型调工具时面板往往**还没开**，
+			//   那时组件根本没挂载，事件没人接，于是就"点了没反应"（vc185 真机现象：
+			//   日志只有「已请求前端打开侧栏 tab」，之后既没有 layout 也没有任何反应）。
+			//   顶层监听用 sidebarRight 服务直接 openTab，不依赖组件挂载。
+			try {
+				ctx.inject(["sidebarRight"], (scope) => {
+					const onOpenPaneTop = () => {
+						try {
+							scope.sidebarRight.openTab(TAB_KIND);
+						} catch (error) {
+							console.warn(
+								"[dsh-android-browser-pane] openTab 失败:",
+								error && error.message,
+							);
+						}
+					};
+					window.addEventListener("dsh:browser-open-pane", onOpenPaneTop);
+					scope.effect(
+						() => () => window.removeEventListener("dsh:browser-open-pane", onOpenPaneTop),
+						"dsh-android-browser-pane: open-pane listener",
+					);
+				});
+			} catch (error) {
+				console.warn("[dsh-android-browser-pane] 安装顶层 open-pane 监听失败:", error && error.message);
+			}
 			try {
 				ctx.inject(["slots", "sidebarRightTabs"], (scope) => {
 					scope.effect(() => scope.sidebarRightTabs.register({
@@ -430,7 +529,7 @@ window.__ModuleLoader__.load({
 						name: "sidebar.right.pane.tab",
 						// ⚠️ key 必须等于 TAB_ID —— 座位按类型 id 找正文。
 						key: TAB_ID,
-					}, BrowserPane)), "dsh-android-browser-pane: tab 正文");
+					}, BrowserPaneSeat)), "dsh-android-browser-pane: tab 正文");
 				});
 			} catch (error) {
 				// 注册失败只损失这一个侧栏项，不能连累别的插件。

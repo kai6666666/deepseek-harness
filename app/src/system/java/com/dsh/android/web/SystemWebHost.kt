@@ -658,6 +658,23 @@ private class SystemPageBridge(private val impl: PageBridge) {
     @android.webkit.JavascriptInterface
     fun aiBrowserDetach() = impl.aiBrowserDetach()
 
+    /**
+     * 真卸载（点 tab 的 ✕ / 切到别的 tab）：同一帧收起（vc178）。
+     *
+     * ⚠️ 这是**必须单独暴露**的：`@JavascriptInterface` 只认本类里带注解的方法，
+     *   直接给 `PageBridge` 加方法是 JS **看不到**的 —— 前端会静默回退到
+     *   `aiBrowserDetach`（静默窗口），表现成「还是慢一拍」。
+     */
+    @android.webkit.JavascriptInterface
+    fun aiBrowserDetachNow() = impl.aiBrowserDetachNow()
+
+    /**
+     * 工具路径（vc185）：确保浏览器待在右侧栏面板里（收起时 = 后台）。
+     * 同样必须在本类暴露，否则页面看不到（见上一段注释）。
+     */
+    @android.webkit.JavascriptInterface
+    fun aiBrowserEnsurePane() = impl.aiBrowserEnsurePane()
+
     @android.webkit.JavascriptInterface
     fun aiBrowserState(): String = impl.aiBrowserState()
 
@@ -811,13 +828,22 @@ private class SystemPageBridge(private val impl: PageBridge) {
     @android.webkit.JavascriptInterface
     fun runtimeDeltaApply(): Boolean = impl.runtimeDeltaApply()
 
+    /* ── R2 本地桥（2026-12-06）：前端 context-menu 的 ③④⑥⑦ 靠这 5 个方法 ──
+       漏一条页面就静默少一项（这个白名单是纯手工的）。 */
     @android.webkit.JavascriptInterface
-    fun externalOpenState(): String = impl.externalOpenState()
+    fun localFileBridgeState(): String = impl.localFileBridgeState()
 
     @android.webkit.JavascriptInterface
-    fun openPresentedFile(relativeUrl: String, filename: String, mode: String): Boolean =
-        impl.openPresentedFile(relativeUrl, filename, mode)
+    fun saveLocalFile(url: String, name: String): String? = impl.saveLocalFile(url, name)
+
     @android.webkit.JavascriptInterface
-    fun savePresentedBytes(base64: String, filename: String, mime: String, mode: String): String =
-        impl.savePresentedBytes(base64, filename, mime, mode)
+    fun saveLocalFileAs(url: String, name: String): Boolean = impl.saveLocalFileAs(url, name)
+
+    @android.webkit.JavascriptInterface
+    fun openLocalFile(path: String): Boolean = impl.openLocalFile(path)
+
+    @android.webkit.JavascriptInterface
+    fun openLocalFileChooser(path: String): Boolean = impl.openLocalFileChooser(path)
+    @android.webkit.JavascriptInterface
+    fun shareLocalFile(url: String, name: String): Boolean = impl.shareLocalFile(url, name)
 }

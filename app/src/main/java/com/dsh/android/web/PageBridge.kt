@@ -198,11 +198,39 @@ interface PageBridge {
     fun aiBrowserLayout(json: String)
 
     /**
-     * 面板卸载 / tab 关掉时调用：把 AI 浏览器收起来。
+     * 查 / 建 AI 浏览器并**确保它待在右侧栏面板里**（vc185，模型工具走这条）。
+     *
+     * 与 [openAiBrowser] 的区别：
+     *  - 面板已挂载（展开或收起都算）→ 复用同一块 WebView，什么都不用做；
+     *    收起时它就在屏外，正好是「AI 在后台操作」。
+     *  - 面板没挂载 → 让前端自己 `openTab(kind)` 把侧栏展开并聚焦本 tab
+     *    （官方语义：用户看不见的内容不算打开，所以 openTab 必然展开侧栏）。
+     *
+     * 工具（open / read / click / type / screenshot / tabs）一律走这里，
+     * **不再抢全屏** —— 那是主人明确否掉的体验。
+     */
+    fun aiBrowserEnsurePane()
+
+    /**
+     * 关闭 AI 浏览器（只隐藏，保留页面与登录态）。
      *
      * 只隐藏，**不销毁** —— 页面状态与登录态留在内存里，下次开 tab 还是原样。
+     *
+     * ⚠️ 这是「静默窗口」版本（vc173）：隐藏会延后 [paneQuietMs]，用来吸收
+     *   早期版本 chip 与正文互相干扰造成的抖动。新前端应改用
+     *   [aiBrowserDetachNow]（真卸载就是要立刻消失，vc176）。
      */
     fun aiBrowserDetach()
+
+    /**
+     * 面板卸载 / tab 关掉（**真卸载**）：**同一帧**就把 AI 浏览器收起来。
+     *
+     * 与 [aiBrowserDetach] 的区别只有一个：不等待静默窗口。
+     * 点 tab 的 ✕、切到别的 tab 都属于这种情况 —— 用户预期是「面板没了，
+     * 浏览器也立刻没了」，而不是在原地多停 1.8 秒挡住新 tab 的内容。
+     * 旧前端没有这个方法，会继续走 [aiBrowserDetach]。
+     */
+    fun aiBrowserDetachNow()
 
     /**
      * 查询 AI 浏览器当前可见性，返回 `"visible"` 或 `"hidden"`。
@@ -421,16 +449,22 @@ interface PageBridge {
     /** 运行时增量：把已算好的差异下载并落地（异步） */
     fun runtimeDeltaApply(): Boolean
 
-    /** 外部文件打开/保存能力状态（JSON 字符串）。 */
-    fun externalOpenState(): String
+    /* ── R2 本地桥（2026-12-06）：前端 context-menu 的 ③④⑥⑦ 靠这四个方法点亮 ──
+       注意：现在给的是**默认实现（一律失败）**，保证仓库随时可编译；
+       StatusBridge / LocalFileBridge 真正实现后，localFileBridgeState() 才会报 true，
+       前端据此解锁按钮（不做 typeof 猜测，避免"解锁了但点了没反应"）。 */
 
-    /** 拉取本地引擎交付文件并用系统应用打开 / 分享 / 保存到公共下载目录。 */
-    fun openPresentedFile(relativeUrl: String, filename: String, mode: String): Boolean
-    /**
-     * 页面侧把文件内容（base64）交过来，落盘到公共下载目录或走「另存为」。
-     *
-     * mode = download → 直接写 Download/DSH/，返回 {"status":"saved","path":"…"}
-     * mode = saveAs   → 起 ACTION_CREATE_DOCUMENT，返回 {"status":"requested"}
-     */
-    fun savePresentedBytes(base64: String, filename: String, mime: String, mode: String): String
+    /** 能力探针：`{"save":bool,"saveAs":bool,"open":bool,"share":bool}`。默认全 false。 */
+    fun localFileBridgeState(): String = "{\"save\":false,\"saveAs\":false,\"open\":false,\"share\":false}"
+    /** 把 `dsh-resource://file/<abs>` 或绝对路径复制/下载到 Download/DSH，返回落盘绝对路径；失败返回 null。 */
+    fun saveLocalFile(url: String, name: String): String? = null
+
+    /** ACTION_CREATE_DOCUMENT 让用户选保存位置（异步，立刻返回 true）。 */
+    fun saveLocalFileAs(url: String, name: String): Boolean = false
+    /** FileProvider 签 content:// → ACTION_VIEW → createChooser（系统「打开方式」面板）。 */
+    fun openLocalFile(path: String): Boolean = false
+    /** 同 [openLocalFile]：ACTION_VIEW + createChooser（「打开方式」，绝不走 ACTION_SEND）。 */
+    fun openLocalFileChooser(path: String): Boolean = false
+    /** FileProvider 签 content:// → ACTION_SEND → createChooser（系统「分享」面板）。**不复制文件**。 */
+    fun shareLocalFile(url: String, name: String): Boolean = false
 }

@@ -2652,3 +2652,33 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
   ② 新气泡 `#mp-team-info-tip-v2` 主题自适应，锚定 i 按钮、视口夹取，支持点外部/×/Esc/滚动关闭；
   ③ 旧 `#mp-team-info-tip` 由 CSS 隐藏，避免双气泡。
 - 验证（vc148 真机）：style ver=2；深色 group bg=rgb(43,43,49)/border rgba(255,255,255,.16)，浅色 bg=rgb(238,240,243)/字 rgb(31,35,41)；假锚点 (40,120,32,32) 气泡 rect x=12,y=160，点 ×、外部 pointerdown 均关闭；旧气泡 display:none。
+## §4.48 团队提示气泡误触发修复（vc149）
+- 现象：点右侧栏/分栏等按钮也会弹出「智能体团队协作」提示。
+- 根因：上一版按「小控件 + 向上 4 层父容器文字含团队关键字」触发，右侧栏容器命中了页面里的团队文案。
+- 修复：只认说明按钮自身的 `aria-label/title`：
+  同时含「关于/About/Acerca…」与「智能体团队协作/agent teamwork…」才触发；
+  点任意非团队控件立即关闭；新增 popstate/hashchange/visibilitychange 关闭。
+- 验证（vc149 真机）：
+  · 假按钮 aria=更多操作（父容器含团队文字）→ 不弹；
+  · 假按钮 aria=关于智能体团队协作 → 弹出，rect x=12,y=734,w=333,h=60；
+  · 真实「打开右侧边栏」「分栏」→ 不弹；
+  · 气泡打开 → pointerdown 右侧栏 → 关闭（after=false）。
+## §4.49 v0.2.2-rc.5 发布核验（vc149）
+- 源码：Release tag `v0.2.2-rc.5` → `42dde23`；raw 源码中的 `ui-fixes.js` 含 `teamInfoButton` 与 vc149 触发修复。
+- APK：Release 资产 `dsh-android-0.2.2-rc.5-arm64.apk`，173,185,797 B，sha256 `3bd91d16…f2a72f`；`SHA256SUMS.txt` 首行一致。
+- 真机：已装 versionCode=149 / versionName=0.2.2-rc.5；本地 APK 与 Release 资产同 sha256；引擎 health=401。
+- 结论：源码与 APK 均已更新到 vc149。
+
+## §4.50 vc185→vc187：AI 浏览器面板化（P3）与合并回 main
+- 需求：模型调 `browser` 要开在**右侧栏面板的「AI 浏览器」**，不要全屏盖住 DSH；上网查询在面板里后台进行。
+  语义 **P3**：首次自动展开、用户收起后不再弹、屏外继续渲染；启动页入口保持全屏。
+- 官方依据（`deepseek-harness-dsh-v0.2.2-rc.5`）：`openTab(kind, options?)` 会展开折叠的列；
+  `useTabInfo().tab.actions` 提供 `openTab/openResource/close`；`slots.ts:179`、`service.ts:390`、`index.ts:183`。
+- 实现：`aiBrowserEnsurePane()`（四层暴露）+ `BrowserBridge` 改入口 + 屏外矩形照常 apply（后台）；
+  前端 `install(ctx)` 阶段 `ctx.inject(["sidebarRight"]) → openTab(TAB_KIND)`。
+- 坑：①`@JavascriptInterface` 只认暴露类自己的方法（I11）；②事件监听挂在组件 effect 里，
+  面板未开时无人接收（vc185 死锁 ⇒ vc186 修）；③屏外矩形当“收起”会让后台查询失效。
+- 真机（vc186，23:07–23:09）：启动页 `embedded=false`；①自动展开 `left=614`；②`onScreen=true`；
+  ③`onScreen=false` 且侧栏保持收起；④屏外截图 315,635 B；⑤屏外 read 取回 example.net 正文。
+- vc187：`main`（原停在 vc157）接上 vc186 整条链，versionCode=187，代码树与 vc186 一致。
+- 一键自证：`_verify_vc186.sh`（工作区）→ C + ①②③④⑤，末尾 PASS/FAIL 汇总。

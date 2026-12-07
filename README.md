@@ -39,6 +39,39 @@ APK
 - **救援模式** —— 插件写坏导致 App 打不开时，四级降级阶梯 + App 内自助摘除。
 - **日志与诊断** —— 三层存储、崩溃现场快照、一键导出诊断包。
 
+## AI 浏览器：模型上网走右侧栏面板
+
+模型在 DSH 里调 `browser` 工具（`open` / `read` / `click` / `type` / `screenshot` /
+`back` / `forward` / `reload` / `tabs` / `eval` / `wait`）时，网页**不再全屏盖住界面**，
+而是落在右侧栏面板的「AI 浏览器」tab 里。语义是 **P3（混合）**：
+
+| 场景 | 行为 |
+|---|---|
+| 首次调用工具（面板未开） | 自动展开右侧栏并聚焦「AI 浏览器」tab，页面就绪后显示 |
+| 面板已开 | 复用同一块 WebView，不重开、不抢位置 |
+| 用户手动收起侧栏 | **不再强行弹出**；WebView 留在屏外继续渲染 ⇒ 工具照常 `read` / `screenshot` |
+| 启动页点「AI 浏览器」 | 立刻全屏（这是用户主动要全屏的入口，保持原样） |
+| 点 tab 的 ✕ / 切到别的 tab | 立即收起（`aiBrowserDetachNow`，同帧 GONE + 清面板矩形） |
+
+对应日志（`adb logcat -s DSH`）：
+
+```text
+工具请求面板：当前未挂载，请前端打开 tab        ← 面板没开，先请前端 openTab
+已请求前端打开侧栏「AI 浏览器」tab
+面板已展开（left=607）⇒ 前台显示
+AI 浏览器嵌入右侧栏面板（等 tab 栏就绪后显示）  ← 200ms 稳定判定后显示
+工具复用面板实例: onScreen=true embedded=true   ← 面板已开
+工具复用面板实例: onScreen=false embedded=true  ← 面板收起 = 后台模式
+```
+
+实现要点（改这块前务必读 `method4-presented-file-open-plan.md` 的 §28 与不变量表）：
+
+- 工具入口只走 `aiBrowserEnsurePane()`，**不要**改回 `openAiBrowserFullscreen()`（不变量 I17）。
+- 「请前端打开 tab」的事件监听必须挂在插件 `install(ctx)` 阶段，
+  用 `ctx.inject(["sidebarRight"], scope => scope.sidebarRight.openTab(TAB_KIND))`；
+  挂在组件 `useEffect` 里会在「面板未开 ⇒ 组件未挂载」时无人接收（I18）。
+- 面板上报的矩形即使跑到屏幕外**也要照常 apply**，那是后台渲染而不是「已收起」（I19）。
+
 ## 快速开始
 
 ### 安装
