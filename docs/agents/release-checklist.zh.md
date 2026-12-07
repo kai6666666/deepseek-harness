@@ -1,0 +1,81 @@
+# 发布检查单（DSH Android）
+
+> 这条流水线是踩出来的：每一次失败都对应下面某一行。照单走，别凭记忆。
+
+## 0. 前置
+
+```sh
+git status --porcelain          # 必须干净
+sh tools/version.sh --check     # VERSION PASS（含 mobile-ui 三处同源、CHANGELOG vc 与 versionCode 递增）
+```
+
+## 1. 出包
+
+```sh
+# A. 推 main（apk.yml 的 paths 命中 app/** 等才触发）
+git push origin HEAD:main
+
+# B. 或手动指定分支
+gh workflow run apk.yml --ref <branch> -f assets_release= -f strict_assets=0
+```
+
+## 2. 发布前自检（关键，防「资产换了、源码还是旧的」）
+
+```sh
+sh tools/check-tag-source.sh v<版本>
+# 发布前必须是 ✓（tag == main head）；
+# 若显示 △（tag 是 main 的祖先）说明 main 已在其后追加提交 —— 先决定要不要重新出包/追平 tag。
+```
+
+## 3. 发布
+
+```sh
+# ① tag 严格等于 v + versionName（如 v0.2.2-rc.5）→ 走官方 workflow
+gh workflow run publish-apk.yml --ref main \
+  -f run_id=<apk run id> -f tag=v0.2.2-rc.5 -f src_ref=main \
+  -f prerelease=0 -f artifact_name=dsh-system-release
+
+# ② tag 带后缀（如 v0.2.2-rc.5-vc188）→ workflow 的硬断言 [ tag = "v$V_NAME" ] 会失败
+#    必须用 API 手动建 Release，再传 apk + SHA256SUMS（切勿 --clobber 打到正式 tag 上）
+```
+
+## 4. 发布后校验
+
+```sh
+sh tools/check-tag-source.sh v<版本>          # 应 ✓ 或 △
+gh release view v<版本> --json tagName,isPrerelease,assets
+# 资产里 apk 的 size 与 SHA256SUMS.txt 首行必须对得上
+# 直链 HEAD 必须 302 → 200，content-length == apk size
+```
+
+## 5. 装机
+
+```sh
+cp .dl150/dsh-android-<版本>-release.apk /data/local/tmp/ && pm install -r -d /data/local/tmp/*.apk
+dumpsys package com.dsh.android | grep -E 'versionCode|versionName'
+```
+
+## 6. 功能回归
+
+```sh
+sh _verify_vc186.sh        # AI 浏览器面板 P3 六项：C 全屏 / ①自动展开 / ②复用 / ③后台 / ④截图 / ⑤read
+# 统计弹层：截图 OCR 核对「1轮5步 · …tok/s」「…tok · 缓存命中 …」
+#   Token 用量无「总量」行、会话统计无「轮 / 步」行；Escape / 外点 / 再点药丸都能关
+```
+
+## 7. 文档
+
+- `CHANGELOG.md` 顶部新段（含 `vc=<versionCode>`）
+- `README.md` 安装表指向当前 Release
+- `docs/plan/progress.md` 追加一节
+- 工作区 `method4-*-plan.md` / `report.md` 追加小节（含证据与不变量）
+
+## 常见失败对照
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| CI「版本戳」step 失败 | mobile-ui 版本三处不同源 | 同时改 `tools/mobile-ui-version.txt`、插件 `package.json`、`EngineManager.MOBILE_UI_VERSION` |
+| publish「校验产物与版本同源」失败 | `tag` ≠ `v` + `versionName` | 见第 3 节 ②：用 API 手动建 Release |
+| Release 页 Source code 显示旧提交 | 只换了资产，没移 tag | `git tag -f -a <tag> <sha>` + `git push -f refs/tags/<tag>` |
+| artifact 下载 403 / 短传 / 拼出假 zip | 签名 URL 过期、单连接太慢 | 用 `_dl.py`（分片 + 断点续跑 + 签名刷新 + sha 校验） |
+| 文档提交也触发了构建 | 改到了 `app/**` 等路径 | 纯 `docs/README/CHANGELOG` 不会触发，检查是否误改代码目录 |
