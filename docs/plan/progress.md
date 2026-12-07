@@ -2708,3 +2708,9 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
   `EngineManager.MOBILE_UI_VERSION`），否则 CI 在「版本戳」step 失败；本地 `sh tools/version.sh --check` 预检。
 - 不变量 **I21**：统计药丸的**文案与弹层结构归官方**，窄屏插件只准动布局（nowrap/ellipsis/间距），
   不准改写数值文本、不准自绘同名弹层 —— 否则又会出现「和上游/其它客户端长得不一样」。
+- vc188 发布记录：正式 Release `v0.2.2-rc.5` 的资产已更新为 vc188 构建（versionName 不变、
+  versionCode 188）；`dsh-android-0.2.2-rc.5-arm64.apk` 173,252,586 B，
+  sha256 `5ece5d4b…`；`v0.2.2-rc.5-vc188` prerelease 已删除。
+- I22 补充：当 tag 就是 `v` + versionName 时（如本次 `v0.2.2-rc.5`），直接走
+  `publish-apk.yml`（run_id + artifact_name=dsh-system-release + prerelease=0）即可，
+  它会 `release edit` + `upload --clobber`，同名资产换新、其余资产保留。

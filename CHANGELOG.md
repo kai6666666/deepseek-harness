@@ -20,6 +20,11 @@ vc=188
               （无「总量」行、无「轮 / 步」行——两者在标题右侧）
 数据来源      官方 projection（不再 fetch /__dsh_android_mobile/projection + 正则抠数字）
 ```
+### 发布
+- 本包已作为正式 Release `v0.2.2-rc.5` 的资产发布：versionName 保持 **0.2.2-rc.5**、
+  versionCode **188**；`dsh-android-0.2.2-rc.5-arm64.apk` 173,252,586 B，
+  sha256 `5ece5d4b4aaa9d60947d805943bad97846076345f7a0e60b6f58841efbc1c0c6`。
+- 过渡用的 `v0.2.2-rc.5-vc188` prerelease 已删除（内容并入正式位）。
 ### 判据（装机后自证）
 药丸文案含 tok / tok/s / 「缓存命中」四字；`.mp-stats-card` 计数 0；出现 `role=dialog` 且
 标题区有 svg、正文是 dl；Escape / 外点 / 再点均关闭；`_verify_vc186.sh` 六项仍全绿。
