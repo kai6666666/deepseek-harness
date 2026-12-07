@@ -47,7 +47,21 @@ if [ "$TAG_SHA" = "$REF_SHA" ]; then
     exit 0
 fi
 
-echo "✗ 不一致：Release 页的 Source code 会停在 $TAG_SHA 那个提交（很可能就是旧的）"
+# tag 落在 ref 历史里（发布之后又往 ref 追加了提交）属于正常：
+# Release 的源码快照本来就该停在**发布那一刻**。只有「tag 不在 ref 历史里」才是错的
+# （说明源码不是这条线上的东西）。
+git fetch -q "$REMOTE" "$REF:refs/remotes/$REMOTE/_cts_tmp" 2>/dev/null || true
+if git rev-list "$REF_SHA" 2>/dev/null | grep -qx "$TAG_SHA"; then
+    AHEAD=$(git rev-list --count "$TAG_SHA..$REF_SHA" 2>/dev/null || echo '?')
+    echo "△ tag 是 $REF 的祖先：$REF 在其后又追加了 $AHEAD 个提交"
+    echo "  这是正常的（Release 源码快照停在发布那一刻）；只有发布当时必须一致。"
+    echo "  若要让源码快照追平最新："
+    echo "    git tag -f -a $TAG $REF_SHA -m '$TAG: 追平 $REF'"
+    echo "    git push -f $REMOTE refs/tags/$TAG"
+    exit 0
+fi
+
+echo "✗ tag 不在 $REF 的历史里：Release 页的 Source code 会停在 $TAG_SHA 那个提交"
 echo "  修正（会重写远端 tag，仅用于自管发行线的场景）："
 echo "    git tag -f -a $TAG $REF_SHA -m '$TAG: 资产与源码均更新到 $REF'"
 echo "    git push -f $REMOTE refs/tags/$TAG"

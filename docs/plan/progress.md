@@ -2719,7 +2719,8 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
 - `tools/check-tag-source.sh <tag> [ref]`：比对远端 `refs/tags/<tag>^{}` 与目标 ref 的 head。
   发布后必须一致 —— GitHub Release 的「Source code (zip/tar.gz)」是按 tag 指向的提交现场打的快照，
   只换资产（`upload --clobber`）不移动 tag，就会看到「包是新的、源码还是旧的」（vc188 踩过）。
-  不一致时脚本打印修正命令（`git tag -f -a …` + `git push -f refs/tags/<tag>`）。
+  三态判定：**一致**(exit 0) / **tag 是 ref 的祖先**(△ exit 0，发布后 ref 又追加了提交，属正常，
+  提示可用 `git tag -f` 追平) / **tag 不在 ref 历史里**(✗ exit 1，并打印修正命令)。
 - 本地辅助（不入库）：`_dl.py` 统一大文件下载器 ——
   `python3 _dl.py url <URL> <out> [--sha HEX]` / `python3 _dl.py art <artifact_id> <out> [--total N] [--sha HEX]`；
   4 线程 8MB 分片、断点续跑、签名 URL 过期自动重解析、合并时计算 sha256 并可校验。
