@@ -2714,3 +2714,13 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
 - I22 补充：当 tag 就是 `v` + versionName 时（如本次 `v0.2.2-rc.5`），直接走
   `publish-apk.yml`（run_id + artifact_name=dsh-system-release + prerelease=0）即可，
   它会 `release edit` + `upload --clobber`，同名资产换新、其余资产保留。
+
+## §4.52 发版自检与下载工具（2026-12-08）
+- `tools/check-tag-source.sh <tag> [ref]`：比对远端 `refs/tags/<tag>^{}` 与目标 ref 的 head。
+  发布后必须一致 —— GitHub Release 的「Source code (zip/tar.gz)」是按 tag 指向的提交现场打的快照，
+  只换资产（`upload --clobber`）不移动 tag，就会看到「包是新的、源码还是旧的」（vc188 踩过）。
+  不一致时脚本打印修正命令（`git tag -f -a …` + `git push -f refs/tags/<tag>`）。
+- 本地辅助（不入库）：`_dl.py` 统一大文件下载器 ——
+  `python3 _dl.py url <URL> <out> [--sha HEX]` / `python3 _dl.py art <artifact_id> <out> [--total N] [--sha HEX]`；
+  4 线程 8MB 分片、断点续跑、签名 URL 过期自动重解析、合并时计算 sha256 并可校验。
+  实测：Release 小文件 839 B（sha `c21b2bed…`）与 Actions artifact 54,516 B 两种模式均通过。
