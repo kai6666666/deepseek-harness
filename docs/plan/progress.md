@@ -2682,3 +2682,29 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
   ③`onScreen=false` 且侧栏保持收起；④屏外截图 315,635 B；⑤屏外 read 取回 example.net 正文。
 - vc187：`main`（原停在 vc157）接上 vc186 整条链，versionCode=187，代码树与 vc186 一致。
 - 一键自证：`_verify_vc186.sh`（工作区）→ C + ①②③④⑤，末尾 PASS/FAIL 汇总。
+
+## §4.51 vc188：统计药丸与弹层交回官方（R1 开关式）
+- 需求：底部栏与弹窗改回官方前端，弹层与 dsh-Go 一致（图标补齐）；接受溢出省略号 + tooltip。
+- 根因：`dsh-android-mobile` 插件替官方做了三件事 ——
+  ① `processStatsLine` + `mpStatsVariants` 紧排/降档药丸文案（砍 `tok`、把「缓存命中」缩成「缓存」、
+     `tok/s` 移进弹层）；② `mpBindStatsTrigger` 在 capture 阶段 `preventDefault + stopPropagation`，
+     拦掉官方 `DialogPill` 的 `onClick={setOpen}`；③ `mpOpenStats` 自绘 `.mp-stats-*` 弹层
+     （纯文字标题、`div` 行、无图标）。
+- 修法（R1）：`const MP_STATS_ORIGINAL = true;` + 两处 `return`（不劫持点击、不改写文案）；
+  自绘弹层成为不可达分支，代码与 CSS 保留以便回退。
+- **特意保留**：`[data-composer-stat]` 的 `nowrap + overflow:hidden + ellipsis` 与 dock 的
+  `flex-wrap:nowrap` —— 撤掉就会回到「挤成两行 / 溢出被裁」的旧 bug；效果即官方「一行 + 省略号 +
+  仅在被截断时浮出 tooltip」。
+- 结果（真机 2026-12-08 01:27 截图 OCR）：
+  · 底部 `1轮5步,18...` / `159K tok·缓存命中,03%`（tok 与「缓存命中」完整）
+  · Token 用量：标题右侧 `159,419 tok`；正文 缓存命中 99% / 未缓存输入 2,202 / 缓存读取 156,672 / 输出 545
+  · 会话统计：标题右侧 `1轮5步`；正文 模型用时 6.6 秒 / 工具调用 2.7 秒 / TTFT 0.7 秒 / TPS 188 tok/s
+  · 无「总量」行、无「轮 / 步」行（= dsh-Go）
+  · Escape / 点外部 / 再点药丸 均关闭；P3 六项回归 PASS=6 FAIL=0
+- 产物：分支 `vc188-stats-official`（3f3b390 功能 + 3fce278 版本三处同源），
+  APK `.dl150/dsh-android-vc188-release.apk` 173,237,670 B，
+  sha256 `39dd6d45ffc6c0dfd673121b4587cb6e9211981907055aaadd4ba7bc620da36e`，装机 vc188。
+- 不变量 **I20**：mobile-ui 版本三处同源（`tools/mobile-ui-version.txt` / `package.json` /
+  `EngineManager.MOBILE_UI_VERSION`），否则 CI 在「版本戳」step 失败；本地 `sh tools/version.sh --check` 预检。
+- 不变量 **I21**：统计药丸的**文案与弹层结构归官方**，窄屏插件只准动布局（nowrap/ellipsis/间距），
+  不准改写数值文本、不准自绘同名弹层 —— 否则又会出现「和上游/其它客户端长得不一样」。
