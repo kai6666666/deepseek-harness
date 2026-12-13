@@ -101,7 +101,7 @@
 | 执行环境改名 `dsh-environment*`→`dsh-exec-host*`，线协议 `{1,0}` | `v0.2.3-alpha.4/exec-host-rename`、`v0.2.3-alpha.3/environment-protocol-1` | 我们只用 local（`DirectLaunch.kt` 直启 node），无 SSH | 低风险；清理旧行名即可 |
 | `attachment-local` 仍依赖 `sharp@0.35.5`（无 android 预构建） | `packages/attachment/attachment-local/package.json` | `engine-overlay/disable-native.yml:15` | **保持禁用** |
 | `subprocess-local` 仍依赖 `node-pty@1.2.0-beta.15` + `koffi` | `packages/subprocess/subprocess-local/package.json` | `disable-native.yml:13` | **保持禁用** |
-| `koffi@3.1.1` 扩散到 fs-local / session-persistence-jsonl / session-persistence-sqlite / host-directory-picker-native | 上述四个 `package.json` | 我们需要 `fs-local`（文件读写核心） | **新增真机验证项**：koffi 在 Android 上是否只在 win32 分支懒加载；不行就得裁 |
+| `koffi@3.1.1` 扩散到 fs-local / session-persistence-jsonl / session-persistence-sqlite / host-directory-picker-native | 上述四个 `package.json` | 我们需要 `fs-local`（文件读写核心） | **已真机验证通过（12-13）**：预构建 `@koromix/koffi-linux-arm64` 在 proot/glibc 2.39 下 `require` + `dlopen('libc.so.6')` + `getpid()` 全通，`--ignore-scripts` 亦可；fs-local / jsonl `import` 阶段不 eager 加载 koffi。详见 `_probe-koffi-20261213.md` |
 | overlay 自身有 YAML 缩进缺陷：`- id: ui-open-in-app` 下一行 `disabled: true` 顶格 | `engine-overlay/disable-native.yml` 倒数第 2 行 | 同一文件 | 顺手修正，否则该行可能没生效 |
 
 ### 4.2 影响 mobile-ui 与插件（P0/P1）

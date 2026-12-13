@@ -155,8 +155,8 @@ sh tools/version.sh       # preflight 必须全绿
 |---|---|---|
 | `dsh-attachment-local` | `sharp@0.35.5` | 无 android 预构建 → **继续禁用** |
 | `dsh-subprocess-local` | `node-pty@1.2.0-beta.15` + `koffi@3.1.1` | → **继续禁用** |
-| `dsh-fs-local` | `koffi@3.1.1` | **我们必须用** → 真机验证 koffi 是否只在 win32 分支懒加载 |
-| `dsh-session-persistence-jsonl` | `koffi@3.1.1` | 默认 JSONL 后端 → 同上 |
+| `dsh-fs-local` | `koffi@3.1.1` | **我们必须用** → ✅ 12-13 真机验证通过（`@koromix/koffi-linux-arm64` 预构建，`--ignore-scripts` 可装，`require`+`dlopen`+`getpid` 全通） |
+| `dsh-session-persistence-jsonl` | `koffi@3.1.1` | 默认 JSONL 后端 → ✅ 同上；`import` 阶段不 eager 加载 koffi |
 | `dsh-host-directory-picker-native` | `koffi@3.1.1` | 已禁用 `directory-picker`，保持 |
 | `dsh-session-persistence-sqlite` | `koffi@3.1.1` | 默认不启用；若启用需额外验证 |
 
@@ -178,7 +178,7 @@ sh tools/version.sh       # preflight 必须全绿
   disabled: true
 ```
 
-**验收点**：`./gradlew :app:assembleSystemDebug` 成功；装机后首启能进主界面；`dump-config` 保 4 个必需 entry；缺 `koffi` 时不崩（若崩 → 该行补进 overlay）。
+**验收点**：`./gradlew :app:assembleSystemDebug` 成功；装机后首启能进主界面；`dump-config` 保 4 个必需 entry；koffi 已验可用（12-13 真机探针），overlay 不需为它加裁剪行。
 **可中断点**：出的是 debug 包，`main` 未变，可随时装回 vc188。
 
 ---
@@ -350,7 +350,7 @@ sha256sum -c out/SHA256SUMS.txt
 
 | 风险 | 概率 | 影响 | 预案 |
 |---|---|---|---|
-| `koffi` 在 Android 上无法加载（fs-local 依赖它） | 中 | 文件读写核心不可用 | 编一个 `koffi` arm64 预构建，或给 fs-local 打 diff 绕开 |
+| ~~`koffi` 在 Android 上无法加载~~ | ~~中~~ | — | **已排除（12-13 真机）**：预构建命中 glibc 分支，`require`+`dlopen`+`getpid` 全通，`--ignore-scripts` 也可装 |
 | 描述表 `MP_PLUGIN_DESCS` 过期（9 条指向已删包、10 个新包缺条目） | **高** | 插件页文案错配/卡片空白 | 按 0.3.0 包名重刷，脚本导出缺失清单 |
 | `bundle/android` 的 config 字段漂移 | 低 | 会话检索/插件源失效 | 已核 `path`/`openAt`/`registry`/`fallbackRegistries` 均在 0.3.0 |
 | React19 下 mobile-ui 渲染异常 | 中 | 界面错位/白屏 | 逐子包灰度，`ui-fixes.js` 兜底 DOM 级修正 |
