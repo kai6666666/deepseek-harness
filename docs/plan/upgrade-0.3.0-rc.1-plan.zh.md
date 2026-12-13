@@ -339,7 +339,7 @@ sha256sum -c out/SHA256SUMS.txt
 
 ## 附录 A：阶段 1 冒烟脚本（已产出，红跑通过）
 
-位置（**工作区，未入仓库**）：`/storage/emulated/0/MT2/apks/deepseek harness/_smoke/`
+位置（**已入库**）：仓库 `docs/plan/smoke/`；工作区同名目录 `_smoke/` 只作镜像。脚本默认 `WS=/storage/emulated/0/MT2/apks/deepseek harness`、`REPO=$WS/deepseek-harness-0.2.2-rc.5`，可用环境变量覆盖。
 
 | 文件 | 跑在哪 | 作用 |
 |---|---|---|
