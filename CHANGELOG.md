@@ -1,4 +1,12 @@
 # 更新日志
+## [0.3.0-rc.1-1] — 2026-12-13（vc200：引擎升级到 dsh 0.3.0-rc.1 的第一个测试包）
+vc=200
+### 引擎
+- `tools/engine-version.txt` → `0.3.0-rc.1`；Node → `24.22.3`
+- termux `proot` → `5.1.107.105`；`ca-certificates` → `20261130ubuntu0.24.04.1`（旧包已从池中下架）
+- 6 个 runtime 补丁按 0.3.0 重生成：`image-media-type` 锚点改成 `IMAGE_MEDIA_TYPES.includes(value)`
+### 状态
+- 测试包（prerelease 预备），仅用于阶段 4 真机回归，尚未发布
 ## [0.2.2-rc.5] — 2026-12-08（vc188：统计药丸与弹层交回官方 —— R1 开关式）
 vc=188
 ### 需求（主人 #43）
