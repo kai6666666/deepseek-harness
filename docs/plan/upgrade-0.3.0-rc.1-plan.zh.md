@@ -337,6 +337,24 @@ sha256sum -c out/SHA256SUMS.txt
 
 ---
 
+## 附录 A：阶段 1 冒烟脚本（已产出，红跑通过）
+
+位置（**工作区，未入仓库**）：`/storage/emulated/0/MT2/apks/deepseek harness/_smoke/`
+
+| 文件 | 跑在哪 | 作用 |
+|---|---|---|
+| `phase1-smoke.sh` | Android shell | 暂存输入 → 起 PRoot → 收报告 |
+| `phase1-smoke-inner.sh` | PRoot 内 | 9 组断言，退出码 = FAIL 数 |
+| `README.md` | — | 用法、两个判据域、rc.5 红跑基线 |
+
+```bash
+sh "/storage/emulated/0/MT2/apks/deepseek harness/_smoke/phase1-smoke.sh"
+```
+
+- **构建后**（`BOOTED=0`）：验 Node 下限 / 引擎版本 / `--dump-config` 契约 / `pins.json` 段 / `apply-patches --check` / manifest
+- **上机后**（`BOOTED=1`）：再加「补丁标记」与「插件加载面」；`apply-patches` 自动 SKIP（Kotlin 运行时锚点会重写引擎，pins 哈希只在构建产物上成立；构建机强制用 `STRICT_BUILD_PATCHES=1`）
+- 阶段 1 的验收命令就从这一条开始；**红跑基线**：rc.5 设备上 `OK=7 / FAIL=6 / SKIP=1`（node 24.22.1、旧行名、补丁标记 2/5），换到 0.3.0 构建产物后必须 `FAIL=0`
+
 ## 回滚矩阵
 
 | 出问题的层 | 回滚动作 | 耗时 |
