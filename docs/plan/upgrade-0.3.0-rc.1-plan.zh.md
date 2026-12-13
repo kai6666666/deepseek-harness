@@ -1,0 +1,341 @@
+# 升级计划：0.2.2-rc.5 → dsh-v0.3.0-rc.1（五阶段）
+
+- 目标口径（主人已确认）：**A —— 行为对齐官方 v0.3.0-rc.1；Android 壳与 mobile-ui 保留；自有补丁默认开启**
+- 起点：`/root/gh187` `main@973d052`（1703 提交，工作区那棵树已落后，不作为基线）
+- 分支：`upgrade/v0.3.0-rc.1 ← main@973d052`
+- 版本号：`versionName = 0.3.0-rc.1-1 / -2 / …`，`versionCode` 从 **200** 起；tag `v0.3.0-rc.1-1` 带后缀
+- 数据：主人已导出；**按清装口径**（B），插件用 `/data/local/tmp/dsh-profile-snapshot`（21 deps / 23 bundles）恢复
+- 产出边界（本轮）：只出文档；本计划进入执行需要主人再发一次令
+- 每个阶段都有**验收点**与**可中断点**：任何一段停下来都不留半截状态
+
+---
+
+## 阶段 0：前置准备（约 0.5 天）
+
+### 0.1 冻结回滚锚点
+
+```bash
+cd /root/gh187
+git tag -f pre-0.3.0-rollback main            # 回滚锚
+git push -f origin pre-0.3.0-rollback
+git switch -c upgrade/v0.3.0-rc.1 main
+```
+
+同时保留三份「旧世界」：
+
+| 保留项 | 位置 | 用途 |
+|---|---|---|
+| rc.5 rootfs 缓存 | `/root/.cache/dsh-runtime/`（`ubuntu/`、`node/`、`deb/`） | 回滚时不必重新下载 |
+| rc.5 APK | `工作区/.dl150/dsh-android-vc188-rc5-main.apk`（sha256 `5ece5d4b…`） | 设备回滚 |
+| 插件快照 | `/data/local/tmp/dsh-profile-snapshot/{package.json,pnpm-lock.yaml}` | 清装后恢复 21 插件 |
+
+### 0.2 取上游源码
+
+```bash
+cd /storage/emulated/0/MT2/apks/deepseek\ harness
+# 已有目录可直接用；校验它确实是 0.3.0-rc.1
+python3 -c "import json;print(json.load(open('deepseek-harness-dsh-v0.3.0-rc.1/package.json'))['version'])"
+# 期望：0.3.0-rc.1
+```
+
+### 0.3 Node 24.22.3 可得性预检
+
+新引擎 `engines.node = ^24.22.3 || >=26.13.1`，我们现在是 24.22.1。先确认镜像站有 24.22.3 的 linux-arm64 包，再进阶段 1：
+
+```bash
+curl -fsSL https://npmmirror.com/mirrors/node/v24.22.3/SHASUMS256.txt | grep linux-arm64.tar.xz
+```
+
+### 0.4 设备与磁盘
+
+```bash
+df -h /storage/emulated/0        # 构建 rootfs 需 ~3 GB 临时空间
+ls -la /data/local/tmp/dsh-profile-snapshot
+```
+
+**验收点**：分支存在；`pre-0.3.0-rollback` 已推；上游 `package.json` 版本为 `0.3.0-rc.1`；24.22.3 包可下载。
+**可中断点**：到这一步设备零改动，随时 `git switch main` 走人。
+
+---
+
+## 阶段 1：引擎重建 + 补丁重做（1~2 天）
+
+### 1.1 抬版本与 Node
+
+```bash
+printf '0.3.0-rc.1\n' > tools/engine-version.txt
+sed -i 's/^NODE_VERSION=.*/NODE_VERSION=24.22.3/' tools/runtime/build-runtime.sh
+grep -n 'DSH_VERSION=\|NODE_VERSION=' tools/runtime/build-runtime.sh
+```
+
+### 1.2 重建 rootfs
+
+```bash
+# 先空跑自检（只做 base+node，约 10 分钟）
+DSH_RT_SKIP_ENGINE=1 tools/runtime/build-runtime.sh
+# 再全量（node + dsh 0.3.0-rc.1 + pnpm + git/python3/curl）
+tools/runtime/build-runtime.sh
+```
+
+产物：`rootfs-arm64.tar.xz`、`manifest.json`、`jniLibs` 四件套（路径见脚本 `--out`）。
+
+### 1.3 引擎冒烟（在 proot 内）
+
+```bash
+proot -r <rootfs> -0 -w /root \
+  /usr/local/bin/node /opt/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js --version
+# 期望：0.3.0-rc.1
+proot -r <rootfs> -0 -w /root /usr/local/bin/node -v
+# 期望：v24.22.3
+proot -r <rootfs> -0 -w /root /usr/local/bin/node \
+  /opt/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js --profile web --dump-config | head -60
+# 期望：无 "invalid plugin"; 有 tool-registry-native 行; 有 session-store 行
+```
+
+一条硬判据：`--dump-config` 里必须同时出现 `tool-registry-native`、`session-store`、`exec-host-local`，且**不出现** `tool-executor`、`dsh-environment`。
+
+### 1.4 六个补丁重做
+
+| 补丁 | 目标模块 | 判定 |
+|---|---|---|
+| `attachment-durability.diff` | `dsh-attachment-local/lib/index.js` | 该包在我们这儿禁用 → **评估弃用** |
+| `deepseek-tool-order.diff` | `dsh-llm-deepseek/lib/index.js` | 必留（工具顺序影响模型行为） |
+| `fail-loud-exit.diff` | `dsh-app-boot/lib/index.js` | 必留（救援阶梯的判据） |
+| `image-media-type.diff` | `dsh-client-ui-conversation/lib/client.js` | 必留（图片粘贴） |
+| `llm-tool-call-id-fallback.diff` | `dsh-llm/lib/index.js` | 必留 |
+| `pi-ai-tool-call-id.diff` | `dsh-llm-pi-ai/lib/index.js` | 必留（pi-ai 有 3 条专门迁移） |
+
+流程：`make-patches.py` 出新 diff → 人工核锚点 → 把 before/after 哈希写进 `pins.json` 的 `0.3.0-rc.1` 段（**旧段保留**）→
+
+```bash
+tools/runtime/apply-patches.py --check      # 全部命中
+node tools/check-engine-patch-marks.mjs     # 补丁标记自检
+```
+
+### 1.5 资产切分与校验
+
+```bash
+python3 tools/runtime-chunks.py             # 重切 runtime-chunks.json
+python3 tools/check-apk-assets.py           # 四件套齐全
+```
+
+**验收点**：`--version` = `0.3.0-rc.1`；`node -v` ≥ 24.22.3；`dump-config` 无 invalid plugin 且行名已是新名；6 个补丁 `--check` 全绿；`check-apk-assets.py` 通过。
+**可中断点**：此时只动了 `engine-version.txt`、`build-runtime.sh`、`pins.json` 与构建产物，APK 未动，`main` 未动。
+
+---
+
+## 阶段 2：Android 壳适配（1~2 天）
+
+### 2.1 版本与 preflight
+
+```bash
+cat > tools/app-version.txt <<'EOF'
+versionName=0.3.0-rc.1-1
+versionCode=200
+EOF
+# CHANGELOG 顶部加小节（version.sh 会断言「CHANGELOG 小节 = versionName」）
+sh tools/version.sh       # preflight 必须全绿
+```
+
+### 2.2 壳里的引擎接口面复核
+
+| 位置 | 动作 |
+|---|---|
+| `EngineManager.kt:6415`（探针 `bin.js` 调用） | 用新 CLI 重跑探针，确认 `--port 0` 仍属 web app 内层 flag |
+| `EngineManager.kt:7266`（`REQUIRED_ENTRY_IDS`） | 拿阶段 1 的 `--dump-config` 对照 `agent-loop/webserver/modules/connection` 是否仍存在，缺哪个改哪个 |
+| `DirectLaunch.kt:13`、`ReleaseFeed.kt:16` | 注释/断言里的 `0.2.2-rc.5` 换成新版本 |
+| `EngineManager.kt:8535` + `tools/mobile-ui-version.txt` + `mobile-ui-plugin/dsh-android-mobile/package.json` | 三处同源抬到 `1.2.0-xxx`（I20，阶段 3 出值） |
+
+### 2.3 平台裁剪 overlay 重写
+
+0.3.0 的原生依赖扫描结果：
+
+| 包 | 原生依赖 | Android 结论 |
+|---|---|---|
+| `dsh-attachment-local` | `sharp@0.35.5` | 无 android 预构建 → **继续禁用** |
+| `dsh-subprocess-local` | `node-pty@1.2.0-beta.15` + `koffi@3.1.1` | → **继续禁用** |
+| `dsh-fs-local` | `koffi@3.1.1` | **我们必须用** → 真机验证 koffi 是否只在 win32 分支懒加载 |
+| `dsh-session-persistence-jsonl` | `koffi@3.1.1` | 默认 JSONL 后端 → 同上 |
+| `dsh-host-directory-picker-native` | `koffi@3.1.1` | 已禁用 `directory-picker`，保持 |
+| `dsh-session-persistence-sqlite` | `koffi@3.1.1` | 默认不启用；若启用需额外验证 |
+
+```yaml
+# engine-overlay/disable-native.yml 目标形态（节选）
+- id: subprocess
+  disabled: true
+- id: attachment-local
+  disabled: true
+- id: shell-env
+  disabled: true
+- id: tool-fs-search
+  disabled: true
+- id: open-in-app
+  disabled: true
+- id: ui-open-in-app
+  disabled: true          # ← 顺手修掉原文件的缩进缺陷
+- id: directory-picker
+  disabled: true
+```
+
+**验收点**：`./gradlew :app:assembleSystemDebug` 成功；装机后首启能进主界面；`dump-config` 保 4 个必需 entry；缺 `koffi` 时不崩（若崩 → 该行补进 overlay）。
+**可中断点**：出的是 debug 包，`main` 未变，可随时装回 vc188。
+
+---
+
+## 阶段 3：插件与 UI 重放（2~3 天）
+
+### 3.1 mobile-ui 10 子包对 React 19 重编
+
+- 目标：`dsh-android-mobile` / `browser` / `browser-pane` / `bubble` / `logs` / `pet` / `root` / `shell` / `statusbar` / `uiagent`
+- 断言：无 `ReactDOM.render`、无 `findDOMNode`、无字符串 ref、无 `element.ref` 读取
+- 产物：`app/src/main/assets/mobile-ui.zip`（当前 256,616 B，重编后重量）
+
+```bash
+cd mobile-ui-plugin && pnpm -r build && cd ..
+tools/build-plugin-assets.sh      # 若脚本名不同，用仓库实际入口
+```
+
+### 3.2 `ui-fixes.js` 迁移（responsive props）
+
+0.3.0 起 `useMediaQuery`/`useMobile` 由 `uiResponsive` 发布，手工构造 Slot props 必须带。两条路：
+
+1. 若我们的注入是 **DOM/CSS 级**（`ui-fixes.js` 现在的做法）→ 保留，但要验 React19 下不被覆盖；
+2. 若走 **Slot props** → 改为读宿主 hooks，并把 `'uiResponsive'` 加进 `inject`。
+
+### 3.3 统计药丸改造（vc188 R1 的唯一硬阻塞）
+
+`conversation.session.panel.indicator` 插槽已删除。官方替代：
+
+```ts
+// 1) 注册活动源
+ctx.sessionActivities.registerSource({ id: 'dsh-android-stats', observe(sessionId) { … } })
+// 2) 在 keyed 插槽注册 16px 图标，key 与 source id 相同
+ctx.slots.register('conversation.session.panel.activity.icon', { key: 'dsh-android-stats', … })
+```
+
+### 3.4 设置行与 rewind 清理
+
+- 设置注入（若有）改到 `settings.general.group.{display,interaction,data,updates}.item`
+- 全仓 `grep -rn 'rewind'`：`ctx.rewind` / `rewind` Remote / 撤回按钮引用全删
+
+### 3.5 兼容表与插件恢复
+
+```bash
+# 三处兼容表加一行 "0.3.0-rc.1": "compatible"
+#   agnes-multimodal-plugin/dsh-agnes-multimodal/package.json:44
+#   market-plugin/dsh-android-market/package.json:30
+#   third_party/dsh-app-pet/package.json:44
+```
+
+清装恢复 21 插件（官方给的迁移法：`<profile>/cordis.patch.yml` 按路径指名副本，替代旧的「装副本覆盖内置行」）：
+
+```bash
+# 1) 用快照恢复 package.json（21 deps / 23 bundles）
+run-as com.dsh.android cp /data/local/tmp/dsh-profile-snapshot/package.json \
+  files/home/.dsh/profiles/web/package.json
+# 2) proot 里安装
+pnpm install --prefer-offline --no-frozen-lockfile     # 约 2~3 分钟
+# 3) 验收
+dsh plugin --profile web list       # 21 packages / 0 incompatible / 0 skipping
+```
+
+重点复查 `@linxin666/dsh-session-archive`、`@linxin666/dsh-usage`：它们在 0.4.23 要求 `@deepseek-ai/dsh >=0.2.3-alpha.4`，rc.5 下被锁回 0.4.21；0.3.0-rc.1 满足该下界，可试回 `latest`。
+
+**验收点**：10 个 mobile-ui 子包全部加载；0 skipping；统计药丸与 `dsh go` 一致；P3 浏览器面板六项通过；设置页无错位。
+**可中断点**：UI/插件层回退只需装回旧 `mobile-ui.zip`。
+
+---
+
+## 阶段 4：真机回归（1~2 天）
+
+| # | 用例 | 判据 |
+|---|---|---|
+| 1 | 冷启动 → 主界面 | ≤ 前版本 +20% |
+| 2 | 首启解包（清装） | 进度可读、失败可重试 |
+| 3 | WebView 兼容降级 | `ensureWebViewCompat()` 不误触发 |
+| 4 | 键盘/输入框 | 不遮挡、无跳动 |
+| 5 | 悬浮球 + 无障碍 | 键盘避让正常（P5 系列） |
+| 6 | 文件长按七项 | 全通（C08） |
+| 7 | `method4` 外部文件打开 | 冷/热启动都开对文件 |
+| 8 | 沙箱 `danger-full-access` | 命令可执行、无权限墙 |
+| 9 | 预设列表 | 预设可切换、工具白名单不错位 |
+| 10 | 会话创建/恢复/fork | 三种全过 |
+| 11 | 图片粘贴 | `image-media-type` 补丁生效 |
+| 12 | 附件能力 | `attachment-local` 禁用后不崩、有降级提示 |
+| 13 | 插件页 | 21 插件可见、0 incompatible |
+| 14 | 统计药丸 | 与 `dsh go` 同文案同结构（I21） |
+| 15 | 浏览器面板（P3） | 六项（I17/I18/I19） |
+| 16 | 切后台 10 min | 不断连 |
+| 17 | 升级安装（旧→新） | vc188 → vc200 覆盖安装成功 |
+| 18 | 救援阶梯 | 人为弄坏 rootfs → 能自愈 |
+
+**验收点**：18 项全绿，逐条留日志截图；任一项红 → 回到对应阶段的验收点，不跳步。
+**可中断点**：回归中发现问题只在本分支回改，`main` 仍是可发布 rc.5。
+
+---
+
+## 阶段 5：发版（0.5 天）
+
+### 5.1 为什么不能走 workflow
+
+`publish-apk.yml:86` 断言 `tag == "v" + versionName`。我们的 tag 是 `v0.3.0-rc.1-1`，versionName 是 `0.3.0-rc.1-1` —— 这条**其实能对上**；但对不上的是「正式 Release 的 versionCode 递增校验」与「prerelease 语义」，所以按 I22：**带 `-N` 后缀的测试包走 API 手工建，且绝不 `--clobber` 正式 tag**。
+
+```bash
+TAG=v0.3.0-rc.1-1
+gh release create "$TAG" \
+  --prerelease \
+  --title "DSH Android 测试包（$TAG）" \
+  --notes "engine @deepseek-ai/dsh@0.3.0-rc.1；versionName 0.3.0-rc.1-1 / versionCode 200；node 24.22.3；mobile-ui 1.2.0-xxx" \
+  out/dsh-android-*.apk out/SHA256SUMS.txt \
+  out/rootfs-arm64.tar.xz out/manifest.json out/runtime-chunks.json
+```
+
+### 5.2 发布后自检
+
+```bash
+tools/check-tag-source.sh                 # 三态：一致 / tag 是 ref 祖先 / tag 不在历史
+gh release view "$TAG" --json isPrerelease,assets -q '.isPrerelease, [.assets[].name]'
+sha256sum -c out/SHA256SUMS.txt
+```
+
+### 5.3 文档回填
+
+- CHANGELOG 补 `0.3.0-rc.1-1` 小节
+- `docs/agents/release-checklist.zh.md` 补「引擎大版本升级」专章
+- 把本计划的 18 项回归结果写进 `docs/changelog/0.3.0-rc.1-1.md`
+
+**验收点**：Release 为 prerelease、资产齐全（apk / SHA256SUMS / rootfs / manifest / runtime-chunks）、sha256 匹配、设备安装显示 vc200。
+
+---
+
+## 回滚矩阵
+
+| 出问题的层 | 回滚动作 | 耗时 |
+|---|---|---|
+| 引擎 | `git checkout pre-0.3.0-rollback -- tools/engine-version.txt tools/runtime/build-runtime.sh runtime/patches/pins.json` + 用缓存重建 | 15~30 min |
+| 壳 | 装回 `dsh-android-vc188-rc5-main.apk`（sha256 `5ece5d4b…`） | 2 min |
+| 插件/UI | 换回旧 `mobile-ui.zip` + 快照 `package.json` | 5 min |
+| 全盘 | `git switch main`；删除 `upgrade/v0.3.0-rc.1` | 即时 |
+
+## 风险表
+
+| 风险 | 概率 | 影响 | 预案 |
+|---|---|---|---|
+| `koffi` 在 Android 上无法加载（fs-local 依赖它） | 中 | 文件读写核心不可用 | 编一个 `koffi` arm64 预构建，或给 fs-local 打 diff 绕开 |
+| `bundle-row-package-selection` 让 18 个社区插件的「覆盖内置行」失效 | **高** | 插件面板显示旧行/双份 | 改用 `<profile>/cordis.patch.yml` 按路径指名（官方迁移法） |
+| React19 下 mobile-ui 渲染异常 | 中 | 界面错位/白屏 | 逐子包灰度，`ui-fixes.js` 兜底 DOM 级修正 |
+| 药丸改活动源后与官方面板冲突 | 中 | 统计不一致 | 走 keyed 插槽，不抢官方 section |
+| Node 24.22.3 的 arm64 包不可得 | 低 | 阶段 1 卡死 | 退 26.13.1（满足 `>=26.13.1`），或自编 |
+| rootfs 体积 +56% 导致首启解包变慢 | 中 | 体验回退 | 重切 chunks、压缩等级调优、首启进度条文案 |
+
+## 工作量
+
+| 阶段 | 估时 | 说明 |
+|---|---|---|
+| 0 前置 | 0.5 天 | 全部可回滚 |
+| 1 引擎 | 1~2 天 | 主要耗在 6 个补丁的锚点重找 |
+| 2 壳 | 1~2 天 | 探针/entry id/koffi 验证 |
+| 3 插件/UI | 2~3 天 | React19 重编 + 药丸改活动源 + 21 插件恢复 |
+| 4 回归 | 1~2 天 | 18 项真机 |
+| 5 发版 | 0.5 天 | API 手工建 |
+| **合计** | **6~10 天** | 真机迭代为主，CI 只做编译与资产校验 |
