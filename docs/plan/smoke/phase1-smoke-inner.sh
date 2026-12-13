@@ -41,8 +41,8 @@ echo "== 3. --dump-config 契约 =="
 if [ -f "$DSHBIN" ]; then
   timeout 180 "$NODEBIN" "$DSHBIN" --profile web --dump-config > /tmp/dump.txt 2>&1
   if grep -qi 'invalid plugin' /tmp/dump.txt; then bad "dump-config 出现 invalid plugin"; else ok "dump-config 无 invalid plugin"; fi
-  for n in tool-registry-native session-store exec-host-local; do
-    if grep -q "$n" /tmp/dump.txt; then ok "含新行 $n"; else bad "缺新行 $n"; fi
+  for n in tool-registry-native tool-registry-ptc session-data-persisted; do
+    if grep -q "id: $n" /tmp/dump.txt; then ok "含新行 $n"; else bad "缺新行 $n"; fi
   done
   for o in tool-executor dsh-environment; do
     if grep -q "$o" /tmp/dump.txt; then bad "仍出现旧行 $o"; else ok "无旧行 $o"; fi

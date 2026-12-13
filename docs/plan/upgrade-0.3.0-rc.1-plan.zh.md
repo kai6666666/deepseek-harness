@@ -93,7 +93,7 @@ proot -r <rootfs> -0 -w /root /usr/local/bin/node \
 # 期望：无 "invalid plugin"; 有 tool-registry-native 行; 有 session-store 行
 ```
 
-一条硬判据：`--dump-config` 里必须同时出现 `tool-registry-native`、`session-store`、`exec-host-local`，且**不出现** `tool-executor`、`dsh-environment`。
+一条硬判据：`--dump-config` 里必须同时出现 id 为 `tool-registry-native`、`tool-registry-ptc`、`session-data-persisted` 的行，且**不出现** `tool-executor`、`dsh-environment`。
 
 ### 1.4 六个补丁重做
 
@@ -387,3 +387,18 @@ sh "/storage/emulated/0/MT2/apks/deepseek harness/_smoke/phase1-smoke.sh"
 | 4 回归 | 1~2 天 | 18 项真机 |
 | 5 发版 | 0.5 天 | API 手工建 |
 | **合计** | **5.5~9 天** | 真机迭代为主，CI 只做编译与资产校验 |
+
+## 附录 B：阶段 0~2 实测结果（2026-12-14）
+
+| 项 | 结果 |
+|---|---|
+| 分支 / 回滚锚 | `upgrade/v0.3.0-rc.1`（自 `d2c5d16` 切出）；`pre-0.3.0-rollback` 已推 |
+| 本地构建可行性 | 本机 Ubuntu 在 PRoot 内，`chroot` 无法跑 arm64 apt ⇒ **rootfs 只能走 CI**（`apk.yml` 的 QEMU 步骤）；本机只做引擎副本验证 |
+| CI 运行 | run `49143140174` 成功：`runtime-arm64-v8a` 186,915,234 B；`dsh-system-debug` 213,382,348 B |
+| 六个补丁 | 全部按 `0.3.0-rc.1` 重生成，6/6 真打过并命中 after 哈希；`image-media-type` 锚点改为 `IMAGE_MEDIA_TYPES.includes(value)` |
+| 装机 | `versionName 0.3.0-rc.1-1` / `versionCode 200`（debug）；注意 SELinux：APK 需先 `cp` 到 `/data/local/tmp` 再 `pm install` |
+| 冒烟 | **OK=13 / FAIL=0 / SKIP=1**：node `v24.22.3`、dsh `0.3.0-rc.1`、`dump-config` 含 `tool-registry-native`/`tool-registry-ptc`/`session-data-persisted` 且无旧行、manifest 对齐、plugin list 0 skipping |
+
+两处实测修正：
+1. **web profile 没有 `exec-host-local` 行** —— 0.3.0 的 exec-host 不进 web roster，硬判据改成上面三行。
+2. 补丁标记里 `flock-android` / `terminal-shell` / `fail-loud-release` 三项来自**已无调用点的 Kotlin 补丁器**（PRoot 后由构建期 diff 接管），在 `check-engine-patch-marks.mjs` 里标为 optional，必检 2/2（`fail-loud-boot`、`attachment-fsync`）。

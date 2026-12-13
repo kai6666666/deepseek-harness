@@ -32,7 +32,7 @@ OK=7  FAIL=6  SKIP=1   退出码 6
 | node ≥ 24.22.3 | FAIL | 设备是 24.22.1 |
 | dsh --version = engine-version.txt | OK | 都是 0.2.2-rc.5 |
 | dump-config 无 invalid plugin | OK | 基线本来就干净 |
-| 含 `tool-registry-native` / `session-store` / `exec-host-local` | 3×FAIL | rc.5 还是旧行名 |
+| 含 `tool-registry-native` / `tool-registry-ptc` / `session-data-persisted` | 3×FAIL | rc.5 还是旧行名 |
 | 无 `tool-executor` | FAIL | rc.5 本来就有 |
 | `pins.json` 有 `0.2.2-rc.5` 段 | OK | 6 个补丁都有 |
 | apply-patches | SKIP | `BOOTED=1` |
@@ -53,7 +53,7 @@ OK=7  FAIL=6  SKIP=1   退出码 6
 
 ```text
 OK 全绿（FAIL=0），且：
-- section 3 输出 tool-registry-native / session-store / exec-host-local 三行
+- section 3 输出 tool-registry-native / tool-registry-ptc / session-data-persisted 三行
 - section 5 在构建机上 STRICT_BUILD_PATCHES=1 跑出「全部命中」
 - section 8 在内置插件装好后 0 skipping / 0 incompatible
 ```
