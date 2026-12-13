@@ -7422,8 +7422,7 @@ class EngineManager private constructor(private val context: Context) {
          * 补丁会跳过并在日志里提示，不会让启动失败。见 [patchImageMediaType]。
          */
         private const val IMG_TYPE_GUARD =
-            "function isImageMediaType(value){return value===`image/png`||value===`image/jpeg`||" +
-                "value===`image/webp`||value===`image/gif`}"
+            "function isImageMediaType(value){return IMAGE_MEDIA_TYPES.includes(value)}"
 
         /**
          * 放宽后的判断：任何 `image/` 前缀 + `image/jpg` 别名都放行。

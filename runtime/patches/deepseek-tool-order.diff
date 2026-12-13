@@ -1,6 +1,6 @@
 --- a/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js
-@@ -1613,7 +1613,7 @@
+@@ -1720,7 +1720,7 @@
  }
  function assistant(message, model, onReplayDegrade) {
  	const replay = readReplay(message, model, onReplayDegrade);
@@ -9,7 +9,7 @@
  		switch (block.type) {
  			case "text": return block.text.length === 0 ? [] : {
  				type: "text",
-@@ -1633,6 +1633,16 @@
+@@ -1740,6 +1740,16 @@
  			default: return unsupported(`assistant content ${block.type}`);
  		}
  	});

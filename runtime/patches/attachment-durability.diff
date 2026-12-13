@@ -1,6 +1,6 @@
 --- a/node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js
-@@ -358,7 +358,15 @@
+@@ -359,7 +359,15 @@
  	/* v8 ignore next -- Windows cannot open directory handles; NTFS metadata journaling owns entry durability there. */
  	if (process.platform === "win32") return;
  	/* v8 ignore start -- Windows cannot exercise directory fsync; POSIX behavior tests enforce this peer. */
