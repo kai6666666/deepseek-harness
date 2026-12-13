@@ -4,6 +4,7 @@
 - 目标版本：`@deepseek-ai/dsh@0.3.0-rc.1`，来源官方 Release `dsh-v0.3.0-rc.1`（发布于 2026-12-12T12:06:13Z，prerelease，**资产为空，只有源码**）
 - 对比基线（按主人确认）：**两张表** —— 表一=工作区 `deepseek-harness-0.2.2-rc.5` 树；表二=真仓库 `/root/gh187` `main@973d052`
 - 粒度（按主人确认）：一页主题概览 + 关键包 breaking 清单 + 我们代码的文件:行号
+- **范围修订（2026-12-13 主人指令）**：**社区插件不管**——不安装、不验收、不进回归；本轮只保 **内置插件**（随 APK 的 3 个 tgz + 12 个 assets zip + `bundle/android` + 10 个 mobile-ui 子包）
 
 ## 取数与口径（可复现）
 
@@ -112,7 +113,8 @@
 | `settings.general.item` 内多行迁到分组 slot（`…group.display.item` / `.interaction.item` / `.data.item` / `.updates.item`） | `v0.2.3-alpha.2/general-settings-group-slots` | mobile-ui 的设置注入（若有） | 改 target slot |
 | `conversation.session.panel.indicator` 插槽 **删除**；改用 `ctx.sessionActivities.registerSource` + `conversation.session.panel.activity.icon` | `v0.2.3-alpha.3/session-panel-indicator-removed` | vc188 的「统计药丸 R1」（`3f3b390`） | **必改**：药丸改活动源 + keyed 图标 |
 | `@deepseek-ai/dsh-client-ui-rewind` 整个 bundle 移除（`ctx.rewind`/`rewind` Remote/撤回按钮） | `v0.3.0-alpha.1/client-ui-rewind-removed` | 10 个子包里若引用 | 清理 |
-| bundle 插入的行改为加载 **bundle 自己声明的包**（`bundle-row-package-selection`） | `v0.2.3-alpha.2/bundle-row-package-selection` | 我们的「profile 内装副本覆盖内置行」做法（18 个社区插件、63 项 node_modules） | **最会咬人的一条**：覆盖语义变了，需逐个插件验 |
+| bundle 插入的行改为加载 **bundle 自己声明的包**（`bundle-row-package-selection`） | `v0.2.3-alpha.2/bundle-row-package-selection` | 我们曾经「profile 内装副本覆盖内置行」的玩法（18 个社区插件） | **降级为不影响**：社区插件不管了，只影响以后手工装插件的行为 |
+| 内置插件页描述表 `MP_PLUGIN_DESCS`（156 条）里有 **9 个包在 0.3.0 已不存在**，10 个新默认包没有描述 | 无（我们自己的 UI 层） | `mobile-ui-plugin/dsh-android-mobile/lib/client.js:2119-2163` | 内置插件更新项：删 9 补 10（见 4.4） |
 | `apply_patch` 默认跟随 `edit`（默认组合开始提供 `apply_patch`） | `v0.2.3-alpha.2/apply-patch-default-on` | 预设/权限白名单、模型请求面 | 决定是否显式 `applyPatch: false` |
 | `dsh-tool-office`→`dsh-tool-document`，`office_*`→`document_*` | `v0.2.3-alpha.2/office-tools-renamed-document` | 4 个自有插件/预设的工具白名单（当前 grep 无命中） | 升级后复查 |
 | 新增客户端包：`client-ui-connectors`、`client-ui-exec-host`、`client-ui-responsive`、`client-ui-rewind`（移除前）等 | npm 依赖差 | profile bundles 列表（我们 23 条） | 由官方 base 带来，无需手加 |
@@ -124,6 +126,27 @@
 - **实验区大挪移**：`packages/experimental` +1850/−318，`client` +853/−273，`session` +189，`core` +136，`account` +121，`host` +120，`extensions` +84，`mcp` +52。
 - **CUA**：`cua-macos`/`cua-windows`/`cua-animations`/`cua-mcp`（`dsh-cua-mcp` 进入默认依赖）。Android 上 CUA 走我们自己的 uiagent 插件，不接上游。
 - **工程体系**：`snapshots/*`（+466/+78）、`.agents/notes` +369、`vendor/im` +309、`benchmarks`、`website`、`python`、`scripts`、`patches`（上游自己也带 `patches/` 目录）。
+
+### 4.4 内置插件体检（**社区插件已排除，本节只谈随 APK 的 15 个内置件**）
+
+| 内置件 | 组成 | 对 0.3.0 的结论 |
+|---|---|---|
+| 3 个 tgz | `dsh-android-market`、`dsh-agnes-multimodal`、`dsh-app-pet` | 依赖 `dsh-plugin-manager` / `dsh-compaction-image-offload` / `dsh-tools`，0.3.0 全在；只需重打包 + 兼容表加行 |
+| 12 个 assets zip / 10 个 mobile-ui 子包 | `dsh-android-mobile`（主）、`browser`、`browser-pane`、`bubble`、`logs`、`pet`、`root`、`shell`、`statusbar`、`uiagent` | 真实 import 面 = `dsh-client-modules` / `dsh-tools` / `dsh-shell` / `dsh-session` / `dsh-plugin-manager`，**全部仍在**；风险在 React19 与插槽删除，不在包名 |
+| `bundle/android`（cordis.patch.yml） | `session-query-sqlite`（`path` / `openAt`）、`plugin-manager`（`registry` / `fallbackRegistries`） | 4 个字段在 0.3.0 源码里逐一核到，**配置不用改** |
+| 插件页描述表 `MP_PLUGIN_DESCS` | `mobile-ui-plugin/dsh-android-mobile/lib/client.js:2119-2163`，156 条 | **唯一实质待改**：9 个包已消失、10 个新包无描述 |
+
+**真实 import 扫描**（用 0.3.0 的 508 个包名逐个比对）：**0 处失效**。那 9 个「消失的包名」全部只出现在**描述表**里，属于文案层：
+
+```text
+dsh-agent-presets / dsh-client-runtime / dsh-client-ui-settings-plugin-inventory /
+dsh-client-ui-settings-plugins / dsh-code-runtime-worker-thread / dsh-host-apiproxy /
+dsh-settings-file / dsh-tool-subagent-report / dsh-workflow-worker-thread
+```
+
+**新增描述待补**（0.3.0 新默认依赖）：`dsh-client-ui-connectors`、`dsh-client-ui-exec-host`、`dsh-cua-mcp`、`dsh-latest-reminder`、`dsh-office-frame-forwarding-bundle`、`dsh-read-aloud-bundle`、`dsh-sdk-preset`、`dsh-session-auto-resume`、`dsh-session-persistence-sqlite`、`dsh-timeline`。
+
+> 结论：**内置插件这一侧没有「包名级」的破坏**，只有「前端契约级」的破坏（React19 / `session.panel.indicator` 删除 / responsive props）与「文案表过期」两件事。
 
 ---
 
@@ -202,7 +225,7 @@
 | C11 | 3 处插件兼容表（写死引擎版本 → compatible） | `agnes:44`、`market:30`、`app-pet:44` | 长期 | 低；加 `0.3.0-rc.1` 即可 | ☑ |
 | C12 | 发布/校验工具链（`version.sh`、`check-tag-source.sh`、`check-*.mjs`、`runtime-chunks.py`、`ci-fetch-assets.sh`） | `tools/` | 长期，`2765ce8`/`5c62a28` | 低；断言值随版本走 | ☑ |
 | C13 | 三套 CI（`apk.yml` / `publish-apk.yml` / `sign-upgrade-apk.yml`） | `.github/workflows/` | 长期 | 低；I22 继续生效 | ☑ |
-| C14 | 20 个社区插件的运行时组合（21 deps / 23 bundles / 63 node_modules） | 设备 `$DSH_HOME/profiles/web` | 12-08 恢复，快照 `/data/local/tmp/dsh-profile-snapshot` | 中；清装后需重装并验 0 skipping；`@linxin666/dsh-{session-archive,usage}` 可回 latest | ☑ |
+| C14 | ~~20 个社区插件的运行时组合~~ → **不维护**（主人 12-13 指令） | 设备 `$DSH_HOME/profiles/web` | 12-08 恢复 | 不重放、不验收；清装后不装任何社区插件 | ☐ |
 | C15 | 文档体系（`docs/agents/*`、`release-checklist.zh.md`、changelog 13 篇） | `docs/` | 长期 | 低；补 0.3.0 小节 | ☑ |
 | C16 | 无障碍/悬浮球/edge-to-edge/外部存储（P5/P21 系列） | `app/` | 多条 | 低；纯壳层 | ☑ |
 
@@ -211,6 +234,7 @@
 ## 八、结论
 
 1. **三条硬前置**（缺一条就出不了包）：Node ≥24.22.3、rootfs 全量重建、6 个 runtime 补丁重做 + `pins.json` 新段。
-2. **两条最会咬人**：`bundle-row-package-selection` 改变了「profile 内副本覆盖内置行」的语义（我们 18 个社区插件的安装方式全靠它）；`session.panel.indicator` 插槽被删（vc188 的统计药丸直接失效）。
+2. **两条最会咬人（重排后）**：① `session.panel.indicator` 插槽被删 → vc188 统计药丸直接失效；② 插件页描述表 `MP_PLUGIN_DESCS` 有 9 条指向已删包、10 个新包无描述。社区插件那条已按主人 12-13 指令移出范围。
+2.5 **一个好消息**：内置插件的**真实 import 0 处失效**（用 0.3.0 的 508 个包名逐个比对），破坏只发生在前端契约层（React19 / 插槽 / responsive）。
 3. **一条可以偷懒**：`dsh-environment*→dsh-exec-host*` 与线协议 1.0 —— 我们只用 local 直启，不跑 SSH 守护进程，清理旧行名即可。
 4. **一份官方剧本**：`docs/upgrade-guide/` 78 条 + `docs/persistence-changes/` 64 条，升级时逐条对照，比猜可靠。

@@ -4,7 +4,8 @@
 - 起点：`/root/gh187` `main@973d052`（1703 提交，工作区那棵树已落后，不作为基线）
 - 分支：`upgrade/v0.3.0-rc.1 ← main@973d052`
 - 版本号：`versionName = 0.3.0-rc.1-1 / -2 / …`，`versionCode` 从 **200** 起；tag `v0.3.0-rc.1-1` 带后缀
-- 数据：主人已导出；**按清装口径**（B），插件用 `/data/local/tmp/dsh-profile-snapshot`（21 deps / 23 bundles）恢复
+- 数据：主人已导出；**按清装口径**（B）
+- **范围（2026-12-13 主人指令）：社区插件不管**（不装、不验、不恢复）；只更新**内置插件**——3 个 tgz + 12 个 assets zip + `bundle/android` + 10 个 mobile-ui 子包
 - 产出边界（本轮）：只出文档；本计划进入执行需要主人再发一次令
 - 每个阶段都有**验收点**与**可中断点**：任何一段停下来都不留半截状态
 
@@ -27,7 +28,7 @@ git switch -c upgrade/v0.3.0-rc.1 main
 |---|---|---|
 | rc.5 rootfs 缓存 | `/root/.cache/dsh-runtime/`（`ubuntu/`、`node/`、`deb/`） | 回滚时不必重新下载 |
 | rc.5 APK | `工作区/.dl150/dsh-android-vc188-rc5-main.apk`（sha256 `5ece5d4b…`） | 设备回滚 |
-| 插件快照 | `/data/local/tmp/dsh-profile-snapshot/{package.json,pnpm-lock.yaml}` | 清装后恢复 21 插件 |
+| 插件快照 | ~~`/data/local/tmp/dsh-profile-snapshot`~~ 不再使用（社区插件不管） | — |
 
 ### 0.2 取上游源码
 
@@ -182,7 +183,7 @@ sh tools/version.sh       # preflight 必须全绿
 
 ---
 
-## 阶段 3：插件与 UI 重放（2~3 天）
+## 阶段 3：内置插件与 UI 重放（1.5~2.5 天）
 
 ### 3.1 mobile-ui 10 子包对 React 19 重编
 
@@ -218,30 +219,58 @@ ctx.slots.register('conversation.session.panel.activity.icon', { key: 'dsh-andro
 - 设置注入（若有）改到 `settings.general.group.{display,interaction,data,updates}.item`
 - 全仓 `grep -rn 'rewind'`：`ctx.rewind` / `rewind` Remote / 撤回按钮引用全删
 
-### 3.5 兼容表与插件恢复
+### 3.5 内置插件更新与重建（**不含社区插件**）
 
-```bash
-# 三处兼容表加一行 "0.3.0-rc.1": "compatible"
-#   agnes-multimodal-plugin/dsh-agnes-multimodal/package.json:44
-#   market-plugin/dsh-android-market/package.json:30
-#   third_party/dsh-app-pet/package.json:44
+用 0.3.0 的 **508 个包名**逐个比对过：内置插件对 `@deepseek-ai/*` 的**真实 import 0 处失效**。要改的全在「描述表 + 重打包 + 配置复核」三件事上。
+
+**3.5.1 插件页描述表刷新**（`mobile-ui-plugin/dsh-android-mobile/lib/client.js:2119` 起，`MP_PLUGIN_DESCS`，156 条）
+
+```text
+删除 9 条（0.3.0 里已无此包）：
+  dsh-agent-presets                       → agent-preset + agent-preset-registry
+  dsh-client-runtime                      → 客户端核心服务并入 client 包族
+  dsh-client-ui-settings-plugin-inventory → 设置分组 slot 体系
+  dsh-client-ui-settings-plugins          → 同上
+  dsh-code-runtime-worker-thread          → 无同名包
+  dsh-host-apiproxy                       → 由 dsh-api-gateway 承担
+  dsh-settings-file                       → 无同名包
+  dsh-tool-subagent-report                → 无同名包
+  dsh-workflow-worker-thread              → 无同名包
+
+补 10 条（0.3.0 新增的默认依赖）：
+  dsh-client-ui-connectors / dsh-client-ui-exec-host / dsh-cua-mcp / dsh-latest-reminder /
+  dsh-office-frame-forwarding-bundle / dsh-read-aloud-bundle / dsh-sdk-preset /
+  dsh-session-auto-resume / dsh-session-persistence-sqlite / dsh-timeline
+
+顺带补改名族：dsh-tool-registry-native / -ptc、dsh-exec-host*、dsh-session-store、
+dsh-session-data、dsh-client-ui-responsive
 ```
 
-清装恢复 21 插件（官方给的迁移法：`<profile>/cordis.patch.yml` 按路径指名副本，替代旧的「装副本覆盖内置行」）：
+**3.5.2 三个 tgz 重打**（`tools/build-bundled-plugins.sh`）
+
+- `dsh-android-market` / `dsh-agnes-multimodal` / `dsh-app-pet`
+- 依赖面已核：`dsh-plugin-manager`、`dsh-compaction-image-offload`、`dsh-tools` 在 0.3.0 全部存在
+
+**3.5.3 十二个 assets zip 重打**（`tools/build-plugin-assets.sh`）
 
 ```bash
-# 1) 用快照恢复 package.json（21 deps / 23 bundles）
-run-as com.dsh.android cp /data/local/tmp/dsh-profile-snapshot/package.json \
-  files/home/.dsh/profiles/web/package.json
-# 2) proot 里安装
-pnpm install --prefer-offline --no-frozen-lockfile     # 约 2~3 分钟
-# 3) 验收
-dsh plugin --profile web list       # 21 packages / 0 incompatible / 0 skipping
+tools/build-bundled-plugins.sh
+tools/build-plugin-assets.sh
+python3 tools/check-apk-assets.py
 ```
 
-重点复查 `@linxin666/dsh-session-archive`、`@linxin666/dsh-usage`：它们在 0.4.23 要求 `@deepseek-ai/dsh >=0.2.3-alpha.4`，rc.5 下被锁回 0.4.21；0.3.0-rc.1 满足该下界，可试回 `latest`。
+**3.5.4 `bundle/android` 配置复核**（id 与字段都还在，只需确认）
 
-**验收点**：10 个 mobile-ui 子包全部加载；0 skipping；统计药丸与 `dsh go` 一致；P3 浏览器面板六项通过；设置页无错位。
+```yaml
+- id: session-query-sqlite      # 0.3.0 仍有 packages/session-query/session-query-sqlite
+  config: { path: ':memory:', openAt: first-search }    # path / openAt 字段仍在
+- id: plugin-manager            # 0.3.0 的 packages/boot/plugin-manager
+  config: { registry: ..., fallbackRegistries: [...] }   # 两个字段仍在
+```
+
+**3.5.5 兼容表三处加 `0.3.0-rc.1`**：`agnes:44` / `market:30` / `app-pet:44`。
+
+**验收点**：10 个 mobile-ui 子包 + 3 个 tgz 全部加载、**0 incompatible / 0 skipping**；插件页描述无「未知包」、无指向已删包的条目；`check-apk-assets.py` 通过。
 **可中断点**：UI/插件层回退只需装回旧 `mobile-ui.zip`。
 
 ---
@@ -262,7 +291,7 @@ dsh plugin --profile web list       # 21 packages / 0 incompatible / 0 skipping
 | 10 | 会话创建/恢复/fork | 三种全过 |
 | 11 | 图片粘贴 | `image-media-type` 补丁生效 |
 | 12 | 附件能力 | `attachment-local` 禁用后不崩、有降级提示 |
-| 13 | 插件页 | 21 插件可见、0 incompatible |
+| 13 | 内置插件页 | 10 个 mobile-ui 子包 + 3 个 tgz 全在、0 incompatible、描述无缺失 |
 | 14 | 统计药丸 | 与 `dsh go` 同文案同结构（I21） |
 | 15 | 浏览器面板（P3） | 六项（I17/I18/I19） |
 | 16 | 切后台 10 min | 不断连 |
@@ -322,7 +351,8 @@ sha256sum -c out/SHA256SUMS.txt
 | 风险 | 概率 | 影响 | 预案 |
 |---|---|---|---|
 | `koffi` 在 Android 上无法加载（fs-local 依赖它） | 中 | 文件读写核心不可用 | 编一个 `koffi` arm64 预构建，或给 fs-local 打 diff 绕开 |
-| `bundle-row-package-selection` 让 18 个社区插件的「覆盖内置行」失效 | **高** | 插件面板显示旧行/双份 | 改用 `<profile>/cordis.patch.yml` 按路径指名（官方迁移法） |
+| 描述表 `MP_PLUGIN_DESCS` 过期（9 条指向已删包、10 个新包缺条目） | **高** | 插件页文案错配/卡片空白 | 按 0.3.0 包名重刷，脚本导出缺失清单 |
+| `bundle/android` 的 config 字段漂移 | 低 | 会话检索/插件源失效 | 已核 `path`/`openAt`/`registry`/`fallbackRegistries` 均在 0.3.0 |
 | React19 下 mobile-ui 渲染异常 | 中 | 界面错位/白屏 | 逐子包灰度，`ui-fixes.js` 兜底 DOM 级修正 |
 | 药丸改活动源后与官方面板冲突 | 中 | 统计不一致 | 走 keyed 插槽，不抢官方 section |
 | Node 24.22.3 的 arm64 包不可得 | 低 | 阶段 1 卡死 | 退 26.13.1（满足 `>=26.13.1`），或自编 |
@@ -335,7 +365,7 @@ sha256sum -c out/SHA256SUMS.txt
 | 0 前置 | 0.5 天 | 全部可回滚 |
 | 1 引擎 | 1~2 天 | 主要耗在 6 个补丁的锚点重找 |
 | 2 壳 | 1~2 天 | 探针/entry id/koffi 验证 |
-| 3 插件/UI | 2~3 天 | React19 重编 + 药丸改活动源 + 21 插件恢复 |
+| 3 内置插件/UI | 1.5~2.5 天 | React19 重编 + 药丸改活动源 + 描述表与重打包 |
 | 4 回归 | 1~2 天 | 18 项真机 |
 | 5 发版 | 0.5 天 | API 手工建 |
-| **合计** | **6~10 天** | 真机迭代为主，CI 只做编译与资产校验 |
+| **合计** | **5.5~9 天** | 真机迭代为主，CI 只做编译与资产校验 |
