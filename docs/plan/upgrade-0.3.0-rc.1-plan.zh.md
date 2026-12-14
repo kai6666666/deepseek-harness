@@ -408,4 +408,7 @@ sh "/storage/emulated/0/MT2/apks/deepseek harness/_smoke/phase1-smoke.sh"
 - 描述表：`MP_PLUGIN_DESCS` 删 9 补 16（10 个新默认依赖 + 6 个改名族），`node --check` 通过
 - 版本：**mobile-ui 只能停在 `1.1.0-252`** —— `apk.yml:148` 的闸门是 `case 1.1.0-[0-9]*`，写 `1.2.0-252` 会被判“格式应为 1.1.0-<数字>”直接失败（run 49215962613 实测）
 - 打包后复验：`mobile-ui.zip` 内 `package.json` = 1.1.0-252；新描述命中 1 处、旧名 `dsh-agent-presets` 命中 0 处
+- CI run `49313948996` 成功（`6f8a836`）；装包后冒烟仍 **OK=13 / FAIL=0 / SKIP=1**
+- 设备实测：`files/home/.dsh/mobile-ui/dsh-android-mobile/package.json` = `1.1.0-252`；`lib/client.js` 新描述命中 1、旧名 `dsh-agent-presets` 命中 0
+- ⚠️ **CI 每次 debug 包签名不同**：`pm install -r` 报 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`（run 49313948996 的包 vs 前者签名不符）⇒ 阶段 4/5 要用**同一把签名**出连续测试包，否则只能卸载重装（数据清空，主人已导出）
 
