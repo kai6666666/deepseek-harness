@@ -422,3 +422,18 @@ sh "/storage/emulated/0/MT2/apks/deepseek harness/_smoke/phase1-smoke.sh"
   - **3.2 修正**：`ui-fixes.js` 在 `app/src/main/assets/ui-fixes.js`（12,759 B，已入库），不在 `mobile-ui-plugin/`；全文件 `useMediaQuery|uiResponsive|findDOMNode|ReactDOM.render` 命中 **0**，属纯 DOM/CSS 注入 → 无需迁 responsive props
   - **3.4 修正**：全仓 `rewind` 命中 0；`mobile-ui-plugin/**` 里 `settings.general.group` 命中 0 → 没有对设置行分组的注入，本条 N/A
 
+## 附录 D：阶段 4 实测（2026-12-15）
+
+| # | 用例 | 结果 |
+|---|---|---|
+| 1 | 冷启动 → 主界面 | `am start -W`：Status ok，TotalTime **1486 ms**，WaitTime 1558 ms |
+| 11 | 图片粘贴补丁 | 设备 rootfs：`dsh-acp/lib/index.js` 与 `dsh-mcp-client/lib/index.js` 均命中 `IMAGE_MEDIA_TYPES.includes(value)` |
+| 13 | 内置插件页 | 冒烟断言 0 skipping / 0 incompatible；bundled state 3/3 installed |
+| 14 | 统计药丸 | 截图 OCR 为官方原文案「…tok · 缓存命中 …%」 |
+| 17 | 升级安装 vc188→vc200 | **Success**（release artifact 16775514209，214,369,462 B）|
+
+**#17 细节**：
+- 新旧两包同为 release 签名，证书 SHA256 = `79:D0:DA:B6:82:2C:27:6F:05:4B:B9:D5:3A:24:DD:65:FC:54:B3:A1:85:C9:02:A3:37:2B:10:90:A4:48:DC:96`（CN=DeepSeek Harness, OU=Android, O=DSH, C=CN）→ 一致
+- 旧包 `vc188 / 0.2.2-rc.5` 首启后放 marker `files/home/upgrade-marker.txt`，`pm install -r new200.apk` 后：versionCode=200 / versionName=0.3.0-rc.1-1，`firstInstallTime=00:51:11` **未变**，marker 仍在，启动进入登录页 ⇒ 覆盖安装成功、数据保留
+- ⚠️ **debug 签名 ≠ release 签名**（debug cert `44:21:…:D6:AC`，release cert `79:D0:…:4D:C9:6`）⇒ 测试包想验覆盖升级必须用 `dsh-system-release`；debug 包只能覆盖 debug 包
+
