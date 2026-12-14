@@ -416,4 +416,9 @@ sh "/storage/emulated/0/MT2/apks/deepseek harness/_smoke/phase1-smoke.sh"
 - `engine-overlay/disable-native.yml` 复核：`ui-open-in-app` 缩进行为一致（2 空格），无缺陷；`subprocess`/`attachment-local`/`shell-env`/`tool-fs-search`/`open-in-app`/`directory-picker` 维持禁用
 - `MP_PLUGIN_DESCS` 与 0.3.0 包名比对：4 条历史遗留 `dsh-basic-auth`/`dsh-file-show`/`dsh-memory`/`dsh-agimage` 不在上游包名集（也不在 rc.5 里），属历史残留，本次不动
 - ✅ **签名修复已验证**：CI run `49328371696`→`49328371604` 成功（`d3d66d7`），下载 `dsh-system-debug`（16775753664）解出 v2 签名证书 SHA256 = `44:21:71:74:82:91:E0:CA:2C:C5:69:1A:28:31:80:3D:63:F8:95:50:E8:37:F1:31:E8:19:28:F6:1D:BA:D6:AC`，与仓库 `tools/dsh-debug.keystore` 指纹**逐字节一致**；已装到真机（`/data/local/tmp/rc1c.apk`，versionName 0.3.0-rc.1-1 / vc200）
+- 阶段 3 收尾核对（代码级）：
+  - `check-apk-assets.py /tmp/apk3/app-system-debug.apk` → 20/20 资产齐备，3 个 bundled tgz sha256 OK，✅ 全过
+  - 设备 `bundled-plugins-state.json`：`dsh-android-market 1.0.0` / `dsh-agnes-multimodal 1.0.0` / `dsh-app-pet 1.0.3` 三个 `bundled:true` 全部 installed
+  - **3.2 修正**：`ui-fixes.js` 在 `app/src/main/assets/ui-fixes.js`（12,759 B，已入库），不在 `mobile-ui-plugin/`；全文件 `useMediaQuery|uiResponsive|findDOMNode|ReactDOM.render` 命中 **0**，属纯 DOM/CSS 注入 → 无需迁 responsive props
+  - **3.4 修正**：全仓 `rewind` 命中 0；`mobile-ui-plugin/**` 里 `settings.general.group` 命中 0 → 没有对设置行分组的注入，本条 N/A
 
