@@ -108,7 +108,7 @@
 
 | 变更 | 官方依据 | 我们的落点 | 处置 |
 |---|---|---|---|
-| React 18.3 → **19.3**，客户端插件从模块表拿 React19 | `v0.2.3-alpha.2/react-19-client-runtime` | `mobile-ui-plugin/*`（10 子包，`package.json` 无显式 react 依赖 → 走宿主模块表，重编即可）；`app/src/main/assets/ui-fixes.js` | 重编 + 断言无 `ReactDOM.render`/`findDOMNode`/字符串 ref |
+| React 18.3 → **19.3**，客户端插件从模块表拿 React19 | `v0.2.3-alpha.2/react-19-client-runtime` | `mobile-ui-plugin/*`（10 子包均为手写 JS，14 个 `.js`、0 个 `.tsx`，仅在可选设置分节 `require('react')`）；`app/src/main/assets/ui-fixes.js` | **无需重编**（只打包 zip）；运行时验可选分节是否仍能拿到 React19 |
 | 新增标准 props `useMediaQuery`/`useMobile`（`uiResponsive` 服务），手工构造 Slot props 必须带 | `v0.2.3-alpha.2/responsive-standard-props` | 我们的窄屏布局（I21）大量依赖 `matchMedia`/`isMobileDevice` | 改为读 hooks；若走 DOM 级注入则保留但要验 |
 | `settings.general.item` 内多行迁到分组 slot（`…group.display.item` / `.interaction.item` / `.data.item` / `.updates.item`） | `v0.2.3-alpha.2/general-settings-group-slots` | mobile-ui 的设置注入（若有） | 改 target slot |
 | `conversation.session.panel.indicator` 插槽 **删除**；改用 `ctx.sessionActivities.registerSource` + `conversation.session.panel.activity.icon` | `v0.2.3-alpha.3/session-panel-indicator-removed` | vc188 的「统计药丸 R1」（`3f3b390`） | **必改**：药丸改活动源 + keyed 图标 |
@@ -234,7 +234,7 @@ dsh-settings-file / dsh-tool-subagent-report / dsh-workflow-worker-thread
 ## 八、结论
 
 1. **三条硬前置**（缺一条就出不了包）：Node ≥24.22.3、rootfs 全量重建、6 个 runtime 补丁重做 + `pins.json` 新段。
-2. **两条最会咬人（重排后）**：① `session.panel.indicator` 插槽被删 → vc188 统计药丸直接失效；② 插件页描述表 `MP_PLUGIN_DESCS` 有 9 条指向已删包、10 个新包无描述。社区插件那条已按主人 12-13 指令移出范围。
+2. **两条最会咬人（重排后）**：① `session.panel.indicator` 插槽被删（我们代码零引用，药丸走 DOM，列为运行时回归项）；② 插件页描述表 `MP_PLUGIN_DESCS` 有 9 条指向已删包、10 个新包无描述。社区插件那条已按主人 12-13 指令移出范围。
 2.5 **一个好消息**：内置插件的**真实 import 0 处失效**（用 0.3.0 的 508 个包名逐个比对），破坏只发生在前端契约层（React19 / 插槽 / responsive）。
 3. **一条可以偷懒**：`dsh-environment*→dsh-exec-host*` 与线协议 1.0 —— 我们只用 local 直启，不跑 SSH 守护进程，清理旧行名即可。
 4. **一份官方剧本**：`docs/upgrade-guide/` 78 条 + `docs/persistence-changes/` 64 条，升级时逐条对照，比猜可靠。

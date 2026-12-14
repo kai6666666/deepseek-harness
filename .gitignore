@@ -130,3 +130,6 @@ video-promo/
 # 一律忽略，防的是「下次又写到仓库里」。
 /tunnel*.json
 /cloudflared*.json
+
+# 本地 rootfs 构建产物
+_build/

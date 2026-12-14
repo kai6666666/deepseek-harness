@@ -185,10 +185,10 @@ sh tools/version.sh       # preflight 必须全绿
 
 ## 阶段 3：内置插件与 UI 重放（1.5~2.5 天）
 
-### 3.1 mobile-ui 10 子包对 React 19 重编
+### 3.1 mobile-ui 10 子包打包（**无需重编**：全是手写 JS）
 
 - 目标：`dsh-android-mobile` / `browser` / `browser-pane` / `bubble` / `logs` / `pet` / `root` / `shell` / `statusbar` / `uiagent`
-- 断言：无 `ReactDOM.render`、无 `findDOMNode`、无字符串 ref、无 `element.ref` 读取
+- 断言：`grep -c 'ReactDOM.render\|findDOMNode' = 0`（已核）；可选设置分节的 `require('react')` 在 React19 下仍返回对象（失败只 warn 跳过）
 - 产物：`app/src/main/assets/mobile-ui.zip`（当前 256,616 B，重编后重量）
 
 ```bash
@@ -203,9 +203,9 @@ tools/build-plugin-assets.sh      # 若脚本名不同，用仓库实际入口
 1. 若我们的注入是 **DOM/CSS 级**（`ui-fixes.js` 现在的做法）→ 保留，但要验 React19 下不被覆盖；
 2. 若走 **Slot props** → 改为读宿主 hooks，并把 `'uiResponsive'` 加进 `inject`。
 
-### 3.3 统计药丸改造（vc188 R1 的唯一硬阻塞）
+### 3.3 统计药丸：先运行时验，**不预设要改**
 
-`conversation.session.panel.indicator` 插槽已删除。官方替代：
+`session.panel.indicator` 已删，但本仓库 `mobile-ui-plugin/**` **0 处引用**（药丸是对官方 `DialogPill` 的 DOM 级接管）。先上机看药丸/弹层是否仍正常；只有官方 DOM 结构变了，才按下面方式改：
 
 ```ts
 // 1) 注册活动源
