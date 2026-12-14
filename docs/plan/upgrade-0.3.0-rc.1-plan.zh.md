@@ -410,5 +410,6 @@ sh "/storage/emulated/0/MT2/apks/deepseek harness/_smoke/phase1-smoke.sh"
 - 打包后复验：`mobile-ui.zip` 内 `package.json` = 1.1.0-252；新描述命中 1 处、旧名 `dsh-agent-presets` 命中 0 处
 - CI run `49313948996` 成功（`6f8a836`）；装包后冒烟仍 **OK=13 / FAIL=0 / SKIP=1**
 - 设备实测：`files/home/.dsh/mobile-ui/dsh-android-mobile/package.json` = `1.1.0-252`；`lib/client.js` 新描述命中 1、旧名 `dsh-agent-presets` 命中 0
-- ⚠️ **CI 每次 debug 包签名不同**：`pm install -r` 报 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`（run 49313948996 的包 vs 前者签名不符）⇒ 阶段 4/5 要用**同一把签名**出连续测试包，否则只能卸载重装（数据清空，主人已导出）
+- ⚠️ **CI 每次 debug 包签名不同 —— 根因已找到并修掉**：`app/build.gradle.kts:346` 本来就设计了固定 debug 签名（`tools/dsh-debug.keystore`，密码 `android`），但该文件在 merge `b5a5961` 里被丢掉（`*.keystore` 在 .gitignore，merge 后没重新 `git add -f`），`repoDebugKs.exists()` 为假 → 回落到每个 runner 现生成的 `~/.android/debug.keystore` ⇒ `pm install -r` 报 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`。已 `git checkout 9cd3c9c -- tools/dsh-debug.keystore` 找回并 `git add -f`，提交 `f834787`。下一个测试包起可覆盖安装
+- ✅ **统计药丸运行时回归（真机截图 OCR）**：`MP_STATS_ORIGINAL = true` 生效，药丸文案仍为官方原版「`… tok · 缓存命中 …%`」（截图实测），插件未劫持、无「写 DOM→observer→再写」循环
 
