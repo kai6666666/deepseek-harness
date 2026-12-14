@@ -415,4 +415,5 @@ sh "/storage/emulated/0/MT2/apks/deepseek harness/_smoke/phase1-smoke.sh"
 - 三个随包插件（`agnes-multimodal`、`android-market`、`app-pet`）的 `dsh.compatibility.dshReleases` 已补 `"0.3.0-rc.1": "compatible"`（提交 `556764f`）
 - `engine-overlay/disable-native.yml` 复核：`ui-open-in-app` 缩进行为一致（2 空格），无缺陷；`subprocess`/`attachment-local`/`shell-env`/`tool-fs-search`/`open-in-app`/`directory-picker` 维持禁用
 - `MP_PLUGIN_DESCS` 与 0.3.0 包名比对：4 条历史遗留 `dsh-basic-auth`/`dsh-file-show`/`dsh-memory`/`dsh-agimage` 不在上游包名集（也不在 rc.5 里），属历史残留，本次不动
+- ✅ **签名修复已验证**：CI run `49328371696`→`49328371604` 成功（`d3d66d7`），下载 `dsh-system-debug`（16775753664）解出 v2 签名证书 SHA256 = `44:21:71:74:82:91:E0:CA:2C:C5:69:1A:28:31:80:3D:63:F8:95:50:E8:37:F1:31:E8:19:28:F6:1D:BA:D6:AC`，与仓库 `tools/dsh-debug.keystore` 指纹**逐字节一致**；已装到真机（`/data/local/tmp/rc1c.apk`，versionName 0.3.0-rc.1-1 / vc200）
 
