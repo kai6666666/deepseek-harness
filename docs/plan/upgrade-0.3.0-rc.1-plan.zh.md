@@ -412,4 +412,7 @@ sh "/storage/emulated/0/MT2/apks/deepseek harness/_smoke/phase1-smoke.sh"
 - 设备实测：`files/home/.dsh/mobile-ui/dsh-android-mobile/package.json` = `1.1.0-252`；`lib/client.js` 新描述命中 1、旧名 `dsh-agent-presets` 命中 0
 - ⚠️ **CI 每次 debug 包签名不同 —— 根因已找到并修掉**：`app/build.gradle.kts:346` 本来就设计了固定 debug 签名（`tools/dsh-debug.keystore`，密码 `android`），但该文件在 merge `b5a5961` 里被丢掉（`*.keystore` 在 .gitignore，merge 后没重新 `git add -f`），`repoDebugKs.exists()` 为假 → 回落到每个 runner 现生成的 `~/.android/debug.keystore` ⇒ `pm install -r` 报 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`。已 `git checkout 9cd3c9c -- tools/dsh-debug.keystore` 找回并 `git add -f`，提交 `f834787`。下一个测试包起可覆盖安装
 - ✅ **统计药丸运行时回归（真机截图 OCR）**：`MP_STATS_ORIGINAL = true` 生效，药丸文案仍为官方原版「`… tok · 缓存命中 …%`」（截图实测），插件未劫持、无「写 DOM→observer→再写」循环
+- 三个随包插件（`agnes-multimodal`、`android-market`、`app-pet`）的 `dsh.compatibility.dshReleases` 已补 `"0.3.0-rc.1": "compatible"`（提交 `556764f`）
+- `engine-overlay/disable-native.yml` 复核：`ui-open-in-app` 缩进行为一致（2 空格），无缺陷；`subprocess`/`attachment-local`/`shell-env`/`tool-fs-search`/`open-in-app`/`directory-picker` 维持禁用
+- `MP_PLUGIN_DESCS` 与 0.3.0 包名比对：4 条历史遗留 `dsh-basic-auth`/`dsh-file-show`/`dsh-memory`/`dsh-agimage` 不在上游包名集（也不在 rc.5 里），属历史残留，本次不动
 
