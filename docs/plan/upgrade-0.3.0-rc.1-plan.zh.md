@@ -145,7 +145,7 @@ sh tools/version.sh       # preflight 必须全绿
 | `EngineManager.kt:6415`（探针 `bin.js` 调用） | 用新 CLI 重跑探针，确认 `--port 0` 仍属 web app 内层 flag |
 | `EngineManager.kt:7266`（`REQUIRED_ENTRY_IDS`） | 拿阶段 1 的 `--dump-config` 对照 `agent-loop/webserver/modules/connection` 是否仍存在，缺哪个改哪个 |
 | `DirectLaunch.kt:13`、`ReleaseFeed.kt:16` | 注释/断言里的 `0.2.2-rc.5` 换成新版本 |
-| `EngineManager.kt:8535` + `tools/mobile-ui-version.txt` + `mobile-ui-plugin/dsh-android-mobile/package.json` | 三处同源抬到 `1.2.0-xxx`（I20，阶段 3 出值） |
+| `EngineManager.kt:8535` + `tools/mobile-ui-version.txt` + `mobile-ui-plugin/dsh-android-mobile/package.json` | 三处同源抬到 `1.1.0-252`（I20；CI 只认 `1.1.0-<数字>` 版式） |
 
 ### 2.3 平台裁剪 overlay 重写
 
@@ -314,7 +314,7 @@ TAG=v0.3.0-rc.1-1
 gh release create "$TAG" \
   --prerelease \
   --title "DSH Android 测试包（$TAG）" \
-  --notes "engine @deepseek-ai/dsh@0.3.0-rc.1；versionName 0.3.0-rc.1-1 / versionCode 200；node 24.22.3；mobile-ui 1.2.0-xxx" \
+  --notes "engine @deepseek-ai/dsh@0.3.0-rc.1；versionName 0.3.0-rc.1-1 / versionCode 200；node 24.22.3；mobile-ui 1.1.0-252" \
   out/dsh-android-*.apk out/SHA256SUMS.txt \
   out/rootfs-arm64.tar.xz out/manifest.json out/runtime-chunks.json
 ```
@@ -402,3 +402,10 @@ sh "/storage/emulated/0/MT2/apks/deepseek harness/_smoke/phase1-smoke.sh"
 两处实测修正：
 1. **web profile 没有 `exec-host-local` 行** —— 0.3.0 的 exec-host 不进 web roster，硬判据改成上面三行。
 2. 补丁标记里 `flock-android` / `terminal-shell` / `fail-loud-release` 三项来自**已无调用点的 Kotlin 补丁器**（PRoot 后由构建期 diff 接管），在 `check-engine-patch-marks.mjs` 里标为 optional，必检 2/2（`fail-loud-boot`、`attachment-fsync`）。
+
+## 附录 C：阶段 3 实测（2026-12-14）
+
+- 描述表：`MP_PLUGIN_DESCS` 删 9 补 16（10 个新默认依赖 + 6 个改名族），`node --check` 通过
+- 版本：**mobile-ui 只能停在 `1.1.0-252`** —— `apk.yml:148` 的闸门是 `case 1.1.0-[0-9]*`，写 `1.2.0-252` 会被判“格式应为 1.1.0-<数字>”直接失败（run 49215962613 实测）
+- 打包后复验：`mobile-ui.zip` 内 `package.json` = 1.1.0-252；新描述命中 1 处、旧名 `dsh-agent-presets` 命中 0 处
+
