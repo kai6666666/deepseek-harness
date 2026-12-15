@@ -435,5 +435,9 @@ sh "/storage/emulated/0/MT2/apks/deepseek harness/_smoke/phase1-smoke.sh"
 **#17 细节**：
 - 新旧两包同为 release 签名，证书 SHA256 = `79:D0:DA:B6:82:2C:27:6F:05:4B:B9:D5:3A:24:DD:65:FC:54:B3:A1:85:C9:02:A3:37:2B:10:90:A4:48:DC:96`（CN=DeepSeek Harness, OU=Android, O=DSH, C=CN）→ 一致
 - 旧包 `vc188 / 0.2.2-rc.5` 首启后放 marker `files/home/upgrade-marker.txt`，`pm install -r new200.apk` 后：versionCode=200 / versionName=0.3.0-rc.1-1，`firstInstallTime=00:51:11` **未变**，marker 仍在，启动进入登录页 ⇒ 覆盖安装成功、数据保留
-- ⚠️ **debug 签名 ≠ release 签名**（debug cert `44:21:…:D6:AC`，release cert `79:D0:…:4D:C9:6`）⇒ 测试包想验覆盖升级必须用 `dsh-system-release`；debug 包只能覆盖 debug 包
+- ⚠️ **debug 签名 ≠ release 签名**（debug cert `44:21:…:D6:AC`，release cert `79:D0:…:DC:96`）⇒ 测试包想验覆盖升级必须用 `dsh-system-release`；debug 包只能覆盖 debug 包
 
+**附录 D 补（12-15 晚，debug 包真机）**：
+- ❌ **上一版说「debug 有开发态跳过登录」是错的**：`MainActivity.kt:867` 的 `BuildConfig.DEBUG` 只开 WebView 远程调试（`setWebContentsDebuggingEnabled(true)`），无登录旁路。清装 debug 包首启同样走官方引导：通知权限 → 「预览版说明/继续」→ 模式选择/工作区目录 → 主界面。之前 debug 截图直进主界面是残留旧数据
+- ✅ **#4 键盘/输入框**：主界面点输入框 `mInputShown=true` / `mIsInputViewShown=true`；输入框占位「描述你想要构建的内容, /调用指令, @文件或…」仍完整可见，无遮挡
+- 清装后引导路径（供回归复现）：`允许通知(912,2577)` → `继续(805,1403)` → 引导中选工作区会弹系统目录选择器，取消后回到设置页 → 返回主界面（工作区 `apks` / `PTC模式`）
