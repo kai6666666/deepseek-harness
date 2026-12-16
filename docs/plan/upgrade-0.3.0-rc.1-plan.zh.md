@@ -444,7 +444,7 @@ sh "/storage/emulated/0/MT2/apks/deepseek harness/_smoke/phase1-smoke.sh"
 - ✅ **#16 切后台 10 min**（12-15 22:00~22:12 实测）：HOME 后等 600 s，进程 `pid 10700` 未变、`ps` 仍为 `u0_a654`；回前台后直接续上会话，药丸「1 轮 2 步 · 265 · 66K tok · 缓存命中 3%」仍在，无重连/重建
 - ⚠️ 期间发现：若 App 长时间（约 2.5 h）无操作，系统会回收进程（回到前台需重新拉起）；属 MIUI 后台策略，**不是 10 min 断连回归项**，后续如需长驻要另看 `keep-alive` 策略
 
-**阶段 4 实测通过汇总（7 项）**：#1、#4、#11、#13、#14、#16、#17
+**阶段 4 实测通过汇总（11 项）**：#1、#4、#5、#6、#10、#11、#13、#14、#15、#16、#17
 
 **附录 D 补（12-16，菜单注入失配修复）**：
 - 根因：0.3.0 CSS Module 类名由 `_<local>_<hash>` 变 `<hash>_<local>`（`packages/client/tsdown.client.ts:471/1331` `pattern:'[hash]_[local]'`），真机实测 `hRNjzW_itemWrap`/`hRNjzW_itemLabel`/`hRNjzW_itemIcon`；`mobile-ui` 里 `[class*="_itemWrap_"]`、`span[class*="_itemLabel_"]` 等 9 处选择器全部失配 ⇒ ⋯ 菜单里 `浏览更多插件`/`创建你的插件`（`mpInjectHeaderMenuItems`）、`刷新`/`对话⇄轨迹`（`mpInjectMenuItem`）全被静默 return
@@ -452,4 +452,5 @@ sh "/storage/emulated/0/MT2/apks/deepseek harness/_smoke/phase1-smoke.sh"
 - 构建验证：CI run `49825837858` success（`c1cd6c4`）；`mobile-ui.zip` 1.1.0-253
 - 真机：`pm install -r /data/local/tmp/apk4.apk` **Success**（`firstInstallTime=12-15 19:26` 未变，debug 固定签名生效）；⋯ 菜单实测出现 `浏览更多插件` / `轨迹`（当前对话视图的切换项）/ `创建你的插件` / `刷新`
 - ✅ **菜单修复主人真机实测通过（12-16）**：⋯ 菜单里「浏览更多插件」「创建你的插件」「刷新」「对话⇄轨迹」四项全部可用（上一行记录的修复 `c1cd6c4` 验收完成）
+- ✅ **主人真机实测通过（12-16）**：#5 悬浮球+无障碍、#6 文件长按七项、#10 会话创建/恢复/fork、#15 浏览器面板（含 I17/I18/I19）
 
