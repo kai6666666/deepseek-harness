@@ -450,3 +450,10 @@ sh "/storage/emulated/0/MT2/apks/deepseek harness/_smoke/phase1-smoke.sh"
   - 故意弄坏：`run-as` 把 `files/runtime/rootfs/opt/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js` 改名为 `.broken` → 强制停止并重开 DSH → 启动页显示「**首次启动,正在解包引擎 37%** / 只需这一次,之后启动会快很多」（进度可读，截图 heal1.png）→ 约 100 s 后 `bin.js` 自动恢复、`.broken` 消失、进入主界面（自愈成功，`RuntimeFiles.missingCriticalFiles` + `RootfsInstaller.ensure`）
   - **失败可重试**：再次改名后启动，15 s（解包中途）`am force-stop` 杀掉 → 重新启动 → 自动从头重解包并成功恢复 `bin.js`，`rootfs.staging*` 无残留（`RootfsInstaller.ensureLocked` 唯一 staging + 校验后才 rename/写 stamp，失败删 staging 不写 stamp，下次必重试）
 
+---
+
+## 附录 F：转向 rc.2（12-17）
+
+- 阶段 4 18/18 通过后，主人指示先升级到 v0.3.0-rc.2 再发版；rc.1 的 v0.3.0-rc.1-1 发版暂缓。
+- rc.1→rc.2 为小版本修补（唯一删包 `dsh-cua-bundle`，1 条与源码构建相关的 migration）；计划见 `docs/plan/upgrade-0.3.0-rc.2-plan.zh.md`。
+
