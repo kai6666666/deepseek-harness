@@ -1,9 +1,9 @@
 # 升级计划：0.3.0-rc.1 → 0.3.0-rc.2（Android 壳，v0.3.0-rc.2-1）
 
-- 编制时间：2026-12-17
+- 编制时间：2026-12-17（12-17 评审修订 v2）
 - 输入：`deepseek-harness-dsh-v0.3.0-rc.1`（当前基线）＋`deepseek-harness-dsh-v0.3.0-rc.2`（新源码树，工作区已解包）
 - 口径：延续 rc.1 的 **A 口径**（行为对齐官方 + 保留 Android 壳 / mobile-ui / 自有补丁默认开），**清装为主**（主人已导出数据）
-- 预期工期：**1~1.5 天**（rc.2 是小版本修补，不动架构）
+- 预期工期：**约 2 天**（rc.2 是小版本修补，不动架构；阶段估时合计 2.1 天）
 
 ---
 
@@ -26,7 +26,7 @@
 packages/experimental/{cua,cua-animations,cua-macos,cua-windows,cua-mcp,app-cast}
   → packages/computer-use/*（包名不变）
 packages/bundle/web-app：
-  + cua.patch.yml（进入 bundle.patch 列表）
+  + cua.patch.yml（进入 bundle.patch 列表；package.json files/exports 同步）
   + dependencies：dsh-app-cast / dsh-computer-use / dsh-cua / dsh-cua-animations / dsh-frame-forwarding
   + optionalDependencies：dsh-cua-macos(os:darwin) / dsh-cua-windows(os:win32,linux)
 packages/boot/app-boot/src/migrate-cua.ts（新增）
@@ -46,15 +46,17 @@ cua-windows: disabled: !!js process.platform !== 'win32'                        
 cua-runtime 组下 cua-provider-registry / frame-forwarding / app-cast / cua-animations：inject: [cuaEnabled]
 ```
 
+> 注：`dsh-cua-windows` 的 `os` 含 `linux`，属 web-app 的 optionalDependencies；在 `--ignore-scripts` + `npm_config_os=linux` 的 rootfs 构建里会**真的装进 rootfs**，所以阶段 1 要观察体积与启动日志（虽然 `disabled` 使其不激活）。
+
 ### 0.3 其它源码变更（非注释类，全部列出）
 
 | 包 | 变更 | 对我们的影响 |
 |---|---|---|
-| `packages/client/ui-plugin-manager` | 新增 API `pluginNavigation.openItem(id)`；新增 slot `plugins.item.control`（keyed/root）；卡片 artwork 支持自定义 `icon`；`cardEnd` 改为必渲染；CSS 去掉 `dsh-cua-bundle` 专属规则 | 插件页 DOM/CSS module hash 可能变化 → 需查 mobile-ui 的插件页布局选择器 |
+| `packages/client/ui-plugin-manager` | 新增 API `pluginNavigation.openItem(id)`；新增 slot `plugins.item.control`（keyed/root）；卡片 artwork 支持自定义 `icon`；`cardEnd` 改为必渲染（`<div class=cardEnd>` 恒出现）；CSS 删掉 `dsh-cua-bundle` 专属规则 | **CSS Module 整模块 hash 预计变化**（mobile-ui 大量用 `qSYn7G_*`、`Y0dWHa_*`）；卡片多一个 `cardEnd` 子节点 → 插件页布局/选择器必查 |
 | `packages/client/ui-session-panel` | 活动分节折叠预算修复：手动展开不再改变 10 项预算；`fold` 只看 `autoCollapsed` | 非破坏；手机上活动面板折叠表现略变 |
 | `packages/core/agent-loop` | 配置项 `agents` 从 `z.never()`（配置即报错）→ **忽略 + 警告** | 放宽，不破坏 |
 | `packages/llm/llm-deepseek/listing-cache.ts` | `info` 日志只在 listing 变化时打；`notify` 逻辑同 | 仅日志量变化 |
-| `packages/boot/app-boot/profile.ts` | 调 `migrateCuaBundle` | 首次启动会读/可能改写 `profiles/web/package.json` 与 `cordis.patch.yml` |
+| `packages/boot/app-boot/profile.ts` | 调 `migrateCuaBundle` | 首次启动会读/可能改写 `profiles/*/package.json` 与 `cordis.patch.yml` |
 | `packages/experimental/office-frame-forwarding-bundle/cordis.patch.yml` | `frame-forwarding` 行改为顶层 `- id: frame-forwarding / inject: []`（不再依赖 cua） | Office 预览在 Linux 上不再受 cuaEnabled 影响 |
 | 其它（ui-deliverables/session-log-export/file-upload/ui-settings/client-modules/core-tools/open-in-app/ui-chat/ui-trajectory/llm-pi-ai/liveshare/read-aloud 等） | 仅注释/文档路径改动（`.agents/notes/...`→`docs/...`） | 无 |
 
@@ -62,14 +64,30 @@ cua-runtime 组下 cua-provider-registry / frame-forwarding / app-cast / cua-ani
 
 | 面 | 预判 | 阶段1/3 必查 |
 |---|---|---|
-| 6 个补丁目标 | `ui-conversation` src 无改（image-media-type 锚点稳）；`attachment-local` 仅 package.json（fsync 锚点稳）；`dsh-llm-pi-ai` 仅注释；`dsh-app-boot/profile.ts` 与 `dsh-llm-deepseek/listing-cache.ts` 有实质改 → 锚点需重跑 `make-patches.py` 验证 | `make-patches --version 0.3.0-rc.2`；`apply-patches --check --require-version` 6/6；pins 加 0.3.0-rc.2 段（保留 rc.1 段） |
-| mobile-ui DOM 选择器 | `ui-conversation`、`ui-primitives` src **完全未动** → `wSkVaW_*` / `hRNjzW_*` hash 预期不变；`ui-plugin-manager` CSS 改了 → 插件页相关 hash 可能变 | 比对 rc.2 构建产物 class token；插件页实测 |
-| `MP_PLUGIN_DESCS` | 唯一删除包 `dsh-cua-bundle` 不在描述表（grep 0）；无新增包名 → **无需改描述表** | 用 rc.2 443 包名重跑比对，期望 0 失效 |
-| 3 个随包插件 tgz | `dsh.compatibility.dshReleases` 需加 `0.3.0-rc.2: compatible`；真实 import 扫 rc.2 包名（预期 0 失效） | 扫描 + 重打 + 兼容表 |
+| 6 个补丁目标 | `ui-conversation` src 无改（image-media-type 锚点稳）；`attachment-local` 仅 package.json（fsync 锚点稳）；`dsh-llm-pi-ai` 仅注释；`dsh-app-boot/profile.ts` 与 `dsh-llm-deepseek/listing-cache.ts` 有实质改 → 锚点需重跑 `make-patches.py` 验证 | `make-patches --version 0.3.0-rc.2 --check` 预检 + 正式生成；`apply-patches --dsh-version 0.3.0-rc.2 --require-version` 6/6；pins 加 0.3.0-rc.2 段（保留 rc.1 段） |
+| 老文本锚点 | `check-engine-anchors.mjs` 仍查 5 个（flock / fail-loud / terminal-shell / attachment-fsync 等） | 阶段 1 先跑一次，缺失项要改 Kotlin 或确认已废弃 |
+| mobile-ui DOM 选择器 | `ui-conversation`、`ui-primitives` src **完全未动** → `wSkVaW_*` / `uV2eYG_*` 等预期不变；**`ui-plugin-manager` CSS 改了 → `qSYn7G_*` / `Y0dWHa_*` 预期变**。mobile-ui 有「CSSModule 别名桥接」会自动给新元素补旧 hash 类名 | 比对 rc.2 产物 class token；真机看 `app.log` 是否出现 `CSSModule 别名桥接: qSYn7G→…` 等；插件页实测 |
+| `MP_PLUGIN_DESCS` | 唯一删除包 `dsh-cua-bundle` 不在描述表（grep 0）；无新增包名 → **无需改描述表** | 用 rc.2 443 包名重跑比对，期望 0 条指向不存在包（4 条历史残留维持） |
+| 3 个随包插件 tgz | 改 `dshReleases` **必须同时抬版本号**：`BundledPlugins.kt` 只在 `entry.version > prev.version` 时重装（当前设备 state 已记 `1.0.0/1.0.0/1.0.3`，`bundled:true`）→ 同版本只改 json 的 tgz **不会装到老设备上** | 版本：market `1.0.0→1.0.1`、agnes `1.0.0→1.0.1`、app-pet `1.0.3→1.0.4`；重打 tgz/manifest；真机验 state 三个新版本 |
 | `engine-overlay/disable-native.yml` | 仍为废弃文件，不参与构建 | 不动 |
 | `bundle/android` | 字段不变（session-query-sqlite / plugin-manager） | 保持 |
 | build-runtime 参数 | NODE 24.22.3 / PROOT 5.1.107.105 / CA 20261130ubuntu0.24.04.1 均不用动 | 只需跑一次 |
 | WebView 降级 | 无 `webview-compat.zip`，同 rc.1 no-op | 无 |
+
+### 0.5 首版计划评审修补（12-17，v1→v2）
+
+| 首版漏洞 | 修正 |
+|---|---|
+| 阶段 2 要 `version.sh` PASS，却把 CHANGELOG 留到阶段 5 —— `apk.yml:269` 跑 `sh tools/version.sh --check`，要求 CHANGELOG 最新标题 = versionName、vc = versionCode（`CHANGELOG` 当前最新是 `0.3.0-rc.1-1 vc200`） | **CHANGELOG 的 `0.3.0-rc.2-1` 小节（含 `vc=201`）提前到阶段 2** 与版本号同提交；阶段 5 只补全正文 |
+| `apply-patches.py --check --require-version 0.3.0-rc.2` 参数错误（实际 `--dsh-version` 是带值参数，`--require-version` 是布尔；还需 `--prefix`） | 命令改为 `apply-patches.py --prefix <engine> --dsh-version 0.3.0-rc.2 --patches runtime/patches --require-version [--check]` |
+| `check-engine-patch-marks.mjs` 少传 `<engineDir>`；且漏了 `check-engine-anchors.mjs` | 两条都写进阶段 1（先 anchors 后 patch-marks） |
+| 3 个插件只加 `dshReleases` 不抬版本 → `BundledPlugins` 版本相等不重装，老设备拿不到新 tgz | 三个插件 PATCH 版本各 +1，同时改包内版本与 `dshReleases`，验设备 state 更新 |
+| 只写「插件页 hash 审计」，没写 mobile-ui 的别名桥接与具体 hash | 明确 `qSYn7G_*`/`Y0dWHa_*` 属 ui-plugin-manager，查 `app.log` 桥接行（桥接会自动补旧类名，失败才改代码） |
+| profile 迁移只查 `web` | 设备上实际有 `web` 与 `rescue` 两个 profile（均含 `@deepseek-ai/dsh-web-app`、无 cua-bundle）→ 两个都做前后哈希 no-op 断言 |
+| smoke 没写 `_smoke-repo-rc2` 怎么来、没写断言脚本同步 | 增加创建步骤；断言改动同步到 `_smoke/` 与仓库 `docs/plan/smoke/phase1-smoke-inner.sh` |
+| 漏了版本字符串 sweep / README 最新版回填 / `verify-rc3-device.sh` | 补进阶段 2/5/可选验收 |
+| 首版「1~1.5 天」与工作量表 2.1 天矛盾 | 改为「约 2 天」 |
+| 分支基点写 `11ed58f`，实际文档提交后 HEAD 是 `2facff1` | 改为当前 HEAD（`2facff1`，含 rc.2 计划提交） |
 
 ---
 
@@ -78,8 +96,8 @@ cua-runtime 组下 cua-provider-registry / frame-forwarding / app-cast / cua-ani
 ### 0.1 分支与回滚锚点
 ```bash
 git switch upgrade/v0.3.0-rc.1
-git switch -c upgrade/v0.3.0-rc.2      # 从 rc.1 分支 HEAD（11ed58f，含全部修复）切出
-git tag -f pre-0.3.0-rc.2-rollback upgrade/v0.3.0-rc.1 && git push -f origin pre-0.3.0-rc.2-rollback
+git switch -c upgrade/v0.3.0-rc.2      # 从当前 HEAD（2facff1，含全部 rc.1 修复 + rc.2 计划）切出
+git tag pre-0.3.0-rc.2-rollback upgrade/v0.3.0-rc.1 && git push origin pre-0.3.0-rc.2-rollback
 ```
 
 ### 0.2 rc.2 包可得性
@@ -94,52 +112,97 @@ git tag -f pre-0.3.0-rc.2-rollback upgrade/v0.3.0-rc.1 && git push -f origin pre
 
 ### 1.1 版本源与 build-runtime
 - `tools/engine-version.txt` → `0.3.0-rc.2`
-- `tools/runtime/build-runtime.sh` 的 `NODE_VERSION / PROOT_VERSION / CA_CERTS_VERSION` **不改**（24.22.3 / 5.1.107.105 / 20261130ubuntu0.24.04.1）
+- `tools/runtime/build-runtime.sh` 的 `NODE_VERSION / PROOT_VERSION / CA_CERTS_VERSION / UBUNTU_VERSION` **不改**（24.22.3 / 5.1.107.105 / 20261130ubuntu0.24.04.1 / 24.04.5）
 - 走 CI `workflow_dispatch`（本机 PRoot 跑不了 arm64 chroot，沿用 rc.1 结论）
 
 ### 1.2 六补丁重生成与 pins
-1. 取 rc.2 npm 包到 `/root/rt-rc2/opt/dsh`（`npm install --ignore-scripts --no-audit --no-fund`）
-2. `python3 tools/runtime/make-patches.py --engine /root/rt-rc2/opt/dsh --version 0.3.0-rc.2`
-3. 人工核 6 个 diff（重点 `app-boot`、`llm-deepseek`）；`pins.json` 增加 `0.3.0-rc.2` 段（旧段保留）
-4. `python3 tools/runtime/apply-patches.py --check --require-version 0.3.0-rc.2` → 期望 6/6
-5. `node tools/check-engine-patch-marks.mjs` → 必检 2/2（`fail-loud-boot`、`attachment-fsync`），optional 3 项和 rc.1 一样 ⚠️
+1. 取 rc.2 npm 包到 `/root/rt-rc2/opt/dsh`（按 build-runtime 同款 `npm_config_platform=linux npm_config_os=linux npm_config_cpu=arm64 npm_config_arch=arm64 npm install --omit=dev --ignore-scripts --no-audit --no-fund @deepseek-ai/dsh@0.3.0-rc.2`）
+2. **锚点预检（不写文件）**：
+   ```bash
+   node tools/check-engine-anchors.mjs /root/rt-rc2/opt/dsh
+   python3 tools/runtime/make-patches.py --engine /root/rt-rc2/opt/dsh --version 0.3.0-rc.2 --check
+   ```
+   - `make-patches --check` 应 6 项均 `[WANT]`（无 `[FAIL]` guard 命中次数异常）
+   - anchors 缺失项要么修 Kotlin、要么确认是已废弃的 optional 项
+3. **正式生成**（会覆盖 `runtime/patches/*.diff` 并追加 `pins.json` 的 0.3.0-rc.2 段，保留旧段）：
+   ```bash
+   python3 tools/runtime/make-patches.py --engine /root/rt-rc2/opt/dsh --version 0.3.0-rc.2
+   git diff --stat runtime/patches && git diff runtime/patches
+   ```
+   人工核 6 个 diff（重点 `app-boot`、`llm-deepseek`），确认旧的 rc.1 pin 没被删
+4. **本地验证应用**：
+   ```bash
+   # 先 --check（未打补丁应 6 个 [WANT]）
+   python3 tools/runtime/apply-patches.py --prefix /root/rt-rc2/opt/dsh --dsh-version 0.3.0-rc.2 --patches runtime/patches --require-version --check
+   # 实际打到本地副本，再 check 应 6 个 [OK]（已应用）
+   python3 tools/runtime/apply-patches.py --prefix /root/rt-rc2/opt/dsh --dsh-version 0.3.0-rc.2 --patches runtime/patches --require-version
+   python3 tools/runtime/apply-patches.py --prefix /root/rt-rc2/opt/dsh --dsh-version 0.3.0-rc.2 --patches runtime/patches --require-version --check
+   ```
+5. **补丁标记**（注意脚本要传引擎目录；必检 2 项 + 可选 3 项）：
+   ```bash
+   node tools/check-engine-patch-marks.mjs /root/rt-rc2/opt/dsh
+   # 期望「必检 2/2 命中」：fail-loud-boot、attachment-fsync；可选 3 项 ⚠️ 同 rc.1
+   ```
 
 ### 1.3 冒烟 + rc.2 专项断言（关键）
-- 装 debug 包后跑 `_smoke/phase1-smoke.sh`（`REPO=…/_smoke-repo-rc2`）→ 期望 `OK=13 FAIL=0 SKIP=1`
-- **新增断言（必须在 dump-config/log 里确认）**：
+- 建 `_smoke-repo-rc2`（复制 `_smoke-repo-rc1` 后替换 rc.1 的 `tools/engine-version.txt` 与 `runtime/patches/`；或从仓库复制 `tools/runtime/apply-patches.py`、`tools/check-engine-patch-marks.mjs`、`runtime/patches/`、`tools/engine-version.txt`）
+- 把 rc.2 断言写进 `_smoke/phase1-smoke-inner.sh`，并同步仓库 `docs/plan/smoke/phase1-smoke-inner.sh`：
   1. `dsh --version` = `0.3.0-rc.2`；manifest `runtimeVersion` 含 `dsh0.3.0-rc.2`
-  2. `--dump-config`：required `tool-registry-native` / `tool-registry-ptc` / `session-data-persisted` 在；`tool-executor` / `dsh-environment` 不在；无 `invalid plugin`；无 `did not activate`/`plugin did not activate`
-  3. **CUA 行**：`ui-cua` 在 Linux 下是 disabled（`!!js` 标签被引擎正确解析）；`cua-runtime` 子项不因缺 `cuaEnabled` 而把核心启动拖失败；`plugin list` 0 skipping / 0 incompatible
-  4. **profile 迁移 no-op**：我们 profile（`profiles/web/package.json`）不含 `@deepseek-ai/dsh-cua-bundle`，启动后该文件与 `cordis.patch.yml` **字节不变**（先备份哈希）；无 `cua-runtime` 行被插入
-  5. `app.log` 无 `migrateCuaBundle` 异常、无 `process.platform` 相关错误
+  2. `--dump-config`：required `tool-registry-native` / `tool-registry-ptc` / `session-data-persisted` 在；`tool-executor` / `dsh-environment` 不在；无 `invalid plugin`
+  3. **CUA 行**：先观察 rc.2 web profile 的 `--dump-config` 输出（`ui-cua`/`cua-runtime` 是否出现、是否带 disabled），再把断言固化：Linux 下 `ui-cua` 不激活；`cua-runtime` 子项不因缺 `cuaEnabled` 把核心启动拖失败；`plugin list` 0 skipping / 0 incompatible
+  4. `pins.json` 6 个补丁都有 `0.3.0-rc.2` 段；`apply-patches --check` 在构建机上全过（smoke 脚本已有此断言）
+  5. `app.log`（App 真机）无 `migrateCuaBundle` 异常、无 `cua` 激活失败、无 `did not activate`
+- 装 debug 包后跑：`REPO='/storage/emulated/0/MT2/apks/deepseek harness/_smoke-repo-rc2' sh '/storage/.../_smoke/phase1-smoke.sh'` → 期望 `OK=13 FAIL=0 SKIP=1`（新断言使 OK 数增加后同步更新期望值）
+- 观察 rootfs 体积/解包耗时：记录 rc.2 tar.xz 大小与 `files/runtime/rootfs` `du -sh`，与 rc.1 对比（`dsh-cua-windows` 进包的影响）
 
-**验收点**：CI 成功；`dsh --version=0.3.0-rc.2`；smoke 13/0/1；上面 5 条全绿。
+**验收点**：CI 成功；`dsh --version=0.3.0-rc.2`；smoke 全绿（`FAIL=0`）；anchors/补丁/插件列表断言全绿；rootfs 体积与耗时已记录。
 
 ---
 
 ## 阶段 2：Android 壳与版本（~0.3 天）
 
 1. `tools/app-version.txt` → `versionName=0.3.0-rc.2-1` / `versionCode=201`
-2. `tools/verify-engine-upgrade.sh`（或等价脚本）断言从 `0.3.0-rc.1` 改为 `0.3.0-rc.2`；`CHANGELOG.md` 暂留到阶段 5
-3. `mobile-ui-version`：源码无改动 → **保持 `1.1.0-253`**（三处同源：`tools/mobile-ui-version.txt`、`package.json`、`EngineManager.kt:8535`）；若阶段 3 改了 client.js 则 +1 并三处同改
-4. `sh tools/version.sh` → PASS（app=0.3.0-rc.2-1 vc=201 engine=0.3.0-rc.2）
-5. CI `apk.yml` dispatch：mobile-ui 版本闸门 `1.1.0-<数字>` 仍过；`check-apk-assets.py` 20/20
+2. `tools/verify-engine-upgrade.sh:190` 的 `if [ "$V" = "0.3.0-rc.1" ]` → `0.3.0-rc.2`（`version.sh` 用正则从这行提取断言，**保持该行格式**）
+3. **CHANGELOG.md 顶部新增**（必须与版本号同提交，否则 `version.sh --check` / CI 失败）：
+   ```markdown
+   ## [0.3.0-rc.2-1] — 2026-12-17（vc201：引擎 0.3.0-rc.2；CUA 内置化）
+   vc=201
+   ### 引擎
+   - `tools/engine-version.txt` → `0.3.0-rc.2`；唯一删包 `@deepseek-ai/dsh-cua-bundle`，CUA 包迁到 `packages/computer-use/*` 并由 web-app 的 `cua.patch.yml` 管理（Linux 下 disabled）
+   - 6 个 runtime 补丁按 rc.2 重生成；pins 增加 0.3.0-rc.2 段
+   ### 状态
+   - 测试包（prerelease 预备），阶段 4 回归后发版；正文阶段 5 补全
+   ```
+4. `mobile-ui-version`：源码无改动 → **保持 `1.1.0-253`**（三处同源：`tools/mobile-ui-version.txt`、`package.json`、`EngineManager.kt` 的 `MOBILE_UI_VERSION`；CI 闸门 `apk.yml:148` 只接受 `1.1.0-<数字>`）；若阶段 3 改了 client.js/样式或别名表则 `+1` 并三处同改
+5. `sh tools/version.sh --check` → **PASS**（app=0.3.0-rc.2-1 vc=201 engine=0.3.0-rc.2，CHANGELOG 对齐）
+6. **版本字符串 sweep**：
+   ```bash
+   grep -rn '0\.3\.0-rc\.1' --exclude-dir=.git --exclude-dir=node_modules . | grep -vE '\.md:|pins\.json|dshReleases|0\.3\.0-rc\.1:'
+   ```
+   预期只剩：3 个插件的旧 `dshReleases` 键、`pins.json` 旧段、文档/CHANGELOG 历史；不得有构建脚本/常量漏改
+7. CI `apk.yml` dispatch：`mobile-ui` 版本闸门过；`check-apk-assets.py` **20/20**；产出 `dsh-system-debug`
 
-**验收点**：`dsh-system-debug` 产出；真机 `pm install` 后 versionName `0.3.0-rc.2-1` / vc201。
+**验收点**：`dsh-system-debug` 产出；真机安装后 versionName `0.3.0-rc.2-1` / vc201；`version.sh --check` PASS；assets 20/20。
 
 ---
 
 ## 阶段 3：内置插件与 UI 复核（~0.3 天，改动小）
 
-1. 三个随包插件 `dshReleases` 加 `"0.3.0-rc.2": "compatible"`（`agnes-multimodal`、`android-market`、`third_party/dsh-app-pet`）→ `tools/build-bundled-plugins.sh` 重打 tgz
+1. **三个随包插件：兼容表 + 版本号一起抬**
+   - `market-plugin/dsh-android-market/package.json`：version `1.0.0→1.0.1`，`dshReleases` 加 `"0.3.0-rc.2": "compatible"`
+   - `agnes-multimodal-plugin/dsh-agnes-multimodal/package.json`：`1.0.0→1.0.1`，同上
+   - `third_party/dsh-app-pet/package.json`：`1.0.3→1.0.4`，同上
+   - 跑 `tools/build-bundled-plugins.sh` → 新 tgz 文件名与 `app/src/main/assets/bundled-plugins/manifest.json`（sha256 更新）；旧 tgz 不要手工删除，`prepareAssets` 会写新文件
+   - 真机验：`bundled-plugins-state.json` 三个版本变成 `1.0.1/1.0.1/1.0.4`、`bundled:true`；`bundled-plugins-install.log` 三条 `rc=0`；`profiles/web/node_modules/<name>/package.json` 版本一致
 2. 内置插件真实 import 对 rc.2 **443 个包名**扫描：期望 0 失效（唯一删包 `dsh-cua-bundle` 无引用）
-3. `MP_PLUGIN_DESCS` 对 rc.2 包名比对：期望 0 条指向不存在包（`dsh-cua-bundle` 不在表），同 rc.1 保留 4 条历史残留不动
-4. **CSS Module 类名审计**：
-   - 预期 `wSkVaW`（ui-conversation）与 `hRNjzW`（ui-primitives）**不变**（源码未动）→ ⋯ 菜单四项注入仍工作
-   - `ui-plugin-manager` CSS 有删改 → 从 rc.2 产物提取 `hRNjzW`/plugin-manager hash，检查 `mobile-ui` 插件页布局选择器是否仍命中；必要时补 alias/选择器
-5. `bundle/android` 复核（session-query-sqlite / plugin-manager 字段）
+3. `MP_PLUGIN_DESCS` 对 rc.2 包名比对：期望 **0 条指向不存在的包**（`dsh-cua-bundle` 不在表；4 条历史残留不动）
+4. **CSS Module / 插件页审计**：
+   - 预期 `wSkVaW_*`（ui-conversation）与 `hRNjzW_*`（ui-primitives）**不变** → ⋯ 菜单四项注入仍工作
+   - `ui-plugin-manager` CSS 删了 `dsh-cua-bundle` 规则 → **`qSYn7G_*` / `Y0dWHa_*` 预计换 hash**；mobile-ui 的 `CSSModule 别名桥接` 会把旧类名补到新元素上
+   - 真机必查：`app.log` 出现 `CSSModule 别名桥接: qSYn7G→…`（以及 `Y0dWHa→…`）；控制台无 `[class*="qSYn7G"] 命中 0` 类退化；插件页（#13）布局正常、卡片新 `cardEnd` 不破版；若桥接未触发/命不中，再按现有 alias 表补条目
+5. `bundle/android` 复核（session-query-sqlite / plugin-manager 字段不变）
 
-**验收点**：`check-apk-assets.py` 过；`plugin list` 0 skipping / 0 incompatible；插件页 10 子包 + 3 tgz 显示正常、描述无缺失；⋯ 菜单四项实测仍通过。
+**验收点**：`check-apk-assets.py` 过；`plugin list` 0 skipping / 0 incompatible；插件页 10 子包 + 3 tgz 显示正常、描述无缺失；⋯ 菜单四项真机仍通过；bundled state 三个新版本。
 
 ---
 
@@ -147,11 +210,14 @@ git tag -f pre-0.3.0-rc.2-rollback upgrade/v0.3.0-rc.1 && git push -f origin pre
 
 - 复跑 **rc.1 的 18 项回归**（`docs/plan/upgrade-0.3.0-rc.1-plan.zh.md` 阶段 4 表），逐条留截图/日志
 - **rc.2 新增重点**：
-  - `#13 内置插件页`：ui-plugin-manager 改版（新 `plugins.item.control`、cardEnd 常渲染、自定义 icon）后的布局/点击
+  - `#13 内置插件页`：ui-plugin-manager 改版（新 `plugins.item.control`、`cardEnd` 恒渲染、自定义 icon）+ CSS hash 变化后的布局/点击/文本注入
   - `#14 统计药丸` / `#15 浏览器面板`：确认未受 ui-session-panel 折叠逻辑改动影响
-  - 会话活动面板折叠（SessionPanel 变更）：折叠预算不再随手动展开变化，观察是否正常
-  - CUA：Android 上应无 CUA 入口、引擎不报错；`app.log` 无 cua 激活失败
+  - 会话活动面板折叠（SessionPanel 变更）：折叠预算不再随手动展开变化，观察正常
+  - CUA：Android 上无 CUA 入口、引擎不报错；`app.log` 无 cua 激活失败 / 无 `did not activate`
+  - profile 迁移 no-op：**启动前先备份** `files/home/.dsh/profiles/{web,rescue}/package.json` 与 `cordis.patch.yml` 的 sha256；rc.2 首次启动后 diff，期望**字节不变**、无 `cua-runtime` 行被插入；若残留 `dsh-cua-bundle` 才允许迁移，按备份恢复
   - `agent-loop` 旧 `agents` 配置忽略：我们 profile 不应出现相关 warning
+  - 三个随包插件新版本 state/日志核对（阶段 3 已验一次，升级后复验）
+- **可选加强**：`tools/verify-rc3-device.sh`（如果环境有 adb；script 内自带 ProotProbe 驱动）
 - 验收点：18/18 全绿，追加附录 E 记录。
 
 ---
@@ -159,8 +225,9 @@ git tag -f pre-0.3.0-rc.2-rollback upgrade/v0.3.0-rc.1 && git push -f origin pre
 ## 阶段 5：发版（~0.3 天）
 
 - tag `v0.3.0-rc.2-1`（prerelease，按 I22 走 API 手工建，不 `--clobber` 正式 tag）
-- `versionName = 0.3.0-rc.2-1`；资产：release APK + `SHA256SUMS.txt` + rootfs（若切分）+ `manifest.json` + `runtime-chunks.json`
-- `CHANGELOG.md` 补 `0.3.0-rc.2-1` 小节；`docs/agents/release-checklist.zh.md` 补「引擎小版本升级」章
+- `versionName = 0.3.0-rc.2-1`（vc201）；资产：release APK + `SHA256SUMS.txt` + rootfs + `manifest.json` + `runtime-chunks.json`
+- `CHANGELOG.md` 的 `0.3.0-rc.2-1` 小节正文补全（阶段 2 已建标题与 vc）；`docs/agents/release-checklist.zh.md` 补「引擎小版本升级」章；`docs/changelog/0.3.0-rc.2-1.md` 写回归结果
+- 主页 `README.md` 最新版号从 `v0.2.2-rc.5` 更新为本版（或标注最新 prerelease）
 - 发布后自检：`tools/check-tag-source.sh`、`gh release view --json isPrerelease,assets`、`sha256sum -c`
 
 ---
@@ -169,10 +236,10 @@ git tag -f pre-0.3.0-rc.2-rollback upgrade/v0.3.0-rc.1 && git push -f origin pre
 
 | 层 | 回滚动作 | 备注 |
 |---|---|---|
-| 分支/tag | `pre-0.3.0-rc.2-rollback` → `upgrade/v0.3.0-rc.1`（11ed58f） | rc.1 已 18/18 验收 |
+| 分支/tag | `pre-0.3.0-rc.2-rollback` → `upgrade/v0.3.0-rc.1`（2facff1 或 11ed58f） | rc.1 已 18/18 验收 |
 | 引擎 | `tools/engine-version.txt` 回 `0.3.0-rc.1` + 重跑 CI | pins 旧段保留 |
-| 补丁 | 回滚 `runtime/patches/*` 与 `pins.json` 到 rc.1 commit | 6 个 diff 可 `git checkout` |
-| 壳/插件 | 回滚 `tools/app-version.txt` / `mobile-ui-version` / 插件包 | 无数据格式变更 |
+| 补丁 | 回滚 `runtime/patches/*` 到 rc.1 commit | 6 个 diff 可 `git checkout` |
+| 壳/插件 | 回滚 `tools/app-version.txt` / `mobile-ui-version` / 三个插件包版本 | 无数据格式变更 |
 
 ---
 
@@ -180,13 +247,15 @@ git tag -f pre-0.3.0-rc.2-rollback upgrade/v0.3.0-rc.1 && git push -f origin pre
 
 | 风险 | 概率 | 表现 | 缓解 |
 |---|---|---|---|
-| `cua.patch.yml` 的 `!!js` 标签/`cua-runtime` 组在 Linux 仍要激活 → `did not activate` | 中 | 引擎启动失败/救援 | 阶段 1 第 3 条 dump-config+plugin list 硬断言；必要时在 `bundle/android` 或 Kotlin patch 层显式 `disabled` cua 组 |
-| `migrateCuaBundle` 误改我们 profile（若残留 `dsh-cua-bundle`） | 低 | `package.json`/`cordis.patch.yml` 被改写 | 先备份哈希、启动后 diff；真改坏从备份恢复 |
-| `ui-plugin-manager` CSS hash 变化致 mobile-ui 插件页选择器/样式失配 | 中 | 插件页错位/描述不显示 | 阶段 3.4 类名审计 + #13 真机；必要时补 alias |
-| `app-boot` / `llm-deepseek` 源改动致 2 个补丁锚点漂移 | 中 | `make-patches` 需重写 diff、apply 失败 | `make-patches --version 0.3.0-rc.2` 重建；pins 新段 |
-| `dsh-cua-windows` 进 rootfs（os:linux）带额外依赖 → 体积/安装 | 低 | 安装慢/体积涨 | 阶段 1 观察 rootfs 大小、npm install 输出 |
+| `cua.patch.yml` 的 `!!js` 标签/`cua-runtime` 组在 Linux 仍要激活 → `did not activate` | 中 | 引擎启动失败/救援 | 阶段 1 第 3 条 dump-config+plugin list 硬断言；必要时在 `bundle/android` 或 Kotlin patch 层显式 disabled cua 组 |
+| `migrateCuaBundle` 误改 profile（web 或 rescue 若残留 `dsh-cua-bundle`） | 低 | `package.json`/`cordis.patch.yml` 被改写 | 两 profile 备份哈希、启动后 diff；真改坏从备份恢复 |
+| `ui-plugin-manager` CSS hash 变（`qSYn7G` 等）致 mobile-ui 插件页样式/交互失配 | **中高** | 插件页错位/描述不显示/按钮失效 | 验 `app.log` 别名桥接行 + #13；失败则补 alias；必要时仍可 bump mobile-ui 版本 |
+| 插件同版本只改 `dshReleases` 不重装 | **高（已修）** | 老设备保留旧 tgz | 三插件版本 +1；验 state 与 install log |
+| `app-boot` / `llm-deepseek` 源自改致补丁锚点漂移 | 中 | make-patches FAIL / apply 失败 | 先用 `--check` 预检；重生成 diff + pins 新段 |
+| `dsh-cua-windows` 进 rootfs（os:linux）带额外依赖 | 低 | 体积/安装耗时涨 | 阶段 1 记录 rootfs 大小与解包耗时；超预期再看 prune/chunks |
 | Node/Proot/CA 版本误改 | 低 | 构建失败 | 明确不改 build-runtime 参数 |
 | 版本闸门（mobile-ui `1.1.0-<数字>`） | 低 | CI 失败 | 保持 `1.1.0-253`；如改则同源 + 过闸门 |
+| CHANGELOG/vc 不同步导致 `version.sh --check` 失败 | 中（已修） | CI 阶段失败 | CHANGELOG rc.2 小节提前到阶段 2，随版本同提交 |
 
 ---
 
@@ -195,9 +264,9 @@ git tag -f pre-0.3.0-rc.2-rollback upgrade/v0.3.0-rc.1 && git push -f origin pre
 | 阶段 | 预计 | 关键产出 |
 |---|---|---|
 | 0 前置 | 0.2 天 | 分支/回滚 tag、registry 确认 |
-| 1 引擎+补丁 | 0.5 天 | rootfs rc.2、pins 新段、smoke 绿 |
-| 2 壳与版本 | 0.3 天 | `0.3.0-rc.2-1 / vc201` |
-| 3 插件/UI | 0.3 天 | 兼容表 rc.2、类名审计、资产 20/20 |
-| 4 回归 | 0.5 天 | 18/18 |
+| 1 引擎+补丁 | 0.5 天 | rootfs rc.2、pins 新段、smoke 绿、CUA 断言 |
+| 2 壳与版本 | 0.3 天 | `0.3.0-rc.2-1 / vc201`、CHANGELOG/vc 对齐 |
+| 3 插件/UI | 0.3 天 | 三插件版本+兼容表、类名桥接验证、资产 20/20 |
+| 4 回归 | 0.5 天 | 18/18 + profile no-op |
 | 5 发版 | 0.3 天 | prerelease `v0.3.0-rc.2-1` |
 | **合计** | **~2.1 天** | 真机为主 |
