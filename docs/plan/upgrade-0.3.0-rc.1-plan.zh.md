@@ -433,7 +433,7 @@ sh "/storage/emulated/0/MT2/apks/deepseek harness/_smoke/phase1-smoke.sh"
 - ✅ **#16 切后台 10 min**（12-15 22:00~22:12 实测）：HOME 后等 600 s，进程 `pid 10700` 未变、`ps` 仍为 `u0_a654`；回前台后直接续上会话，药丸「1 轮 2 步 · 265 · 66K tok · 缓存命中 3%」仍在，无重连/重建
 - ⚠️ 期间发现：若 App 长时间（约 2.5 h）无操作，系统会回收进程（回到前台需重新拉起）；属 MIUI 后台策略，**不是 10 min 断连回归项**，后续如需长驻要另看 `keep-alive` 策略
 
-**阶段 4 实测通过汇总（16 项）**：#1、#3、#4、#5、#6、#7、#8、#9、#10、#11、#12、#13、#14、#15、#16、#17
+**阶段 4 实测通过汇总（18/18 全部通过）**：#1、#2、#3、#4、#5、#6、#7、#8、#9、#10、#11、#12、#13、#14、#15、#16、#17、#18
 
 **附录 D 补（12-16，菜单注入失配修复）**：
 - 根因：0.3.0 CSS Module 类名由 `_<local>_<hash>` 变 `<hash>_<local>`（`packages/client/tsdown.client.ts:471/1331` `pattern:'[hash]_[local]'`），真机实测 `hRNjzW_itemWrap`/`hRNjzW_itemLabel`/`hRNjzW_itemIcon`；`mobile-ui` 里 `[class*="_itemWrap_"]`、`span[class*="_itemLabel_"]` 等 9 处选择器全部失配 ⇒ ⋯ 菜单里 `浏览更多插件`/`创建你的插件`（`mpInjectHeaderMenuItems`）、`刷新`/`对话⇄轨迹`（`mpInjectMenuItem`）全被静默 return
@@ -446,4 +446,7 @@ sh "/storage/emulated/0/MT2/apks/deepseek harness/_smoke/phase1-smoke.sh"
 - ✅ **#7 `method4` 外部文件打开（12-16 主人实测）**：冷启动 / 热启动两种状态下，presented 文件卡经 Android「用手机应用打开」都能打开正确文件（双文件 A/B 内容区分验证）
 - ✅ **#3 WebView 兼容降级（12-16 代码+设备日志核实）**：APK assets 无 `webview-compat.zip`（只有 `webview-polyfill.js`）；`EngineManager.kt:764` 捕获 `FileNotFoundException` 后只记 `Log.i("未打包 WebView 降级前端（webview-compat.zip），按内核原样运行")`，设备 `files/logs/app.log` 实测出现该行 → `ensureWebViewCompat()` 走 no-op、不误触发
 - ✅ **主人真机实测通过（12-16）**：#8 沙箱 `danger-full-access`（完全权限下 `/sdcard/Download/dsh-perm-test` 写入成功、无权限墙）、#9 预设列表（预设可切换、工具白名单不错位）
+- ✅ **#2 首启解包 / #18 救援阶梯（12-16 本机实测）**：
+  - 故意弄坏：`run-as` 把 `files/runtime/rootfs/opt/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js` 改名为 `.broken` → 强制停止并重开 DSH → 启动页显示「**首次启动,正在解包引擎 37%** / 只需这一次,之后启动会快很多」（进度可读，截图 heal1.png）→ 约 100 s 后 `bin.js` 自动恢复、`.broken` 消失、进入主界面（自愈成功，`RuntimeFiles.missingCriticalFiles` + `RootfsInstaller.ensure`）
+  - **失败可重试**：再次改名后启动，15 s（解包中途）`am force-stop` 杀掉 → 重新启动 → 自动从头重解包并成功恢复 `bin.js`，`rootfs.staging*` 无残留（`RootfsInstaller.ensureLocked` 唯一 staging + 校验后才 rename/写 stamp，失败删 staging 不写 stamp，下次必重试）
 
