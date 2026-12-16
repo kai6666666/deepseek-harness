@@ -303,3 +303,24 @@ git tag pre-0.3.0-rc.2-rollback upgrade/v0.3.0-rc.1 && git push origin pre-0.3.0
 | 4 回归 | 0.5 天 | 18/18 + profile no-op |
 | 5 发版 | 0.3 天 | prerelease `v0.3.0-rc.2-1` |
 | **合计** | **~2.1 天** | 真机为主 |
+
+---
+
+## 附录 A：阶段 0~3 执行记录（2026-12-17）
+
+| 项 | 结果 |
+|---|---|
+| 分支/回滚锚 | `upgrade/v0.3.0-rc.2` 自 `425f7cd`（rc.1 HEAD + v3.1 计划）切出；`pre-0.3.0-rc.2-rollback` 已推 |
+| 版本提交 | `16837e4`：engine→0.3.0-rc.2；app→0.3.0-rc.2-1 / vc201；CHANGELOG 新节；`verify-engine-upgrade.sh:190` 改 0.3.0-rc.2；mobile-ui 保持 `1.1.0-253` |
+| 补丁/pins | 6 补丁按 rc.2 重生成（仅 `fail-loud-exit.diff` 行号上下文变），pins 追加 rc2 段且保留 rc1；本地新副本 apply 6/6 OK、再 check 6/6 OK；patch marks 必检 2/2 |
+| 三插件 | market 1.0.1 / agnes 1.0.1 / app-pet 1.0.4，均补 `0.3.0-rc.2: compatible`；`build-bundled-plugins.sh` 产出新 tgz+manifest；docs 同步更新 |
+| CI | run `49880970946` attempt1 assemble 失败于 `verify-engine.sh` 下载 kotlin-compiler 的临时 curl 429；`rerun-failed-jobs` attempt2 **success**；runtime job 成功 |
+| 资产 | runtime artifact 187,621,636 B（rc1 186,915,234，+706,402）；APK `app-system-debug.apk` 215,099,382 B（rc1 debug 214,477,842，+621,540）；rootfs tar.xz 116,197,248 B（rc1 115,591,608，+605,640）；manifest `dsh0.3.0-rc.2-node24.22.3`；`check-apk-assets.py` 20/20 ✅ |
+| 装机 | `cmd package install -r` Success；versionName `0.3.0-rc.2-1` / versionCode201；`firstInstallTime=2026-12-15 19:26:00` 未变（覆盖 debug 成功） |
+| 首启 | `am start -W` TotalTime1492ms；解包进度屏见 61%，boot.timeline total=100293ms（runtime unpacked=53874ms，ready=89045ms）；rootfs 918M |
+| 随包插件升级 | 设备 state 自动变为 `dsh-android-market 1.0.1` / `dsh-agnes-multimodal 1.0.1` / `dsh-app-pet 1.0.4`，三项 `bundled:true` |
+| profile 迁移 | `rescue/package.json` 与 `rescue/cordis.patch.yml`、`web/cordis.patch.yml` 哈希与启动前一致；`web/package.json` 仅三个随包插件依赖路径从旧 tgz 更新到新版本（BundledPlugins 正常升级）；四文件 grep `cua` 均 0；rescue/web 无 `cua-runtime` 插入 |
+| smoke | 第一次（booted=0）：**OK=13 FAIL=0 SKIP=1**（apply-patches 6/6 OK，patch-marks 按规则 SKIP）；第二次（booted=1，含新增 3 条 CUA 断言）：**OK=16 FAIL=0 SKIP=1**（apply SKIP 属设计，patch-marks 必检 2/2） |
+| CUA 断言 | dump-config 含 `ui-cua` 的 `!!js process.platform !== 'darwin' && process.platform !== 'win32'` 与 `cua-runtime` 组；rootfs 已装 `dsh-cua`/`dsh-cua-windows`/`dsh-computer-use`/`dsh-frame-forwarding`，版本均 0.3.0-rc.2；`app.log` 无 cua/migrate 异常，无 `did not activate` |
+| 待做 | 阶段 4 的 18 项真机回归（含 #13 插件页、#1 冷启动、#14/#15 等）与阶段 5 发版 |
+

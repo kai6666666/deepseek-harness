@@ -47,6 +47,17 @@ if [ -f "$DSHBIN" ]; then
   for o in tool-executor dsh-environment; do
     if grep -q "$o" /tmp/dump.txt; then bad "仍出现旧行 $o"; else ok "无旧行 $o"; fi
   done
+  if grep -Fq 'id: ui-cua' /tmp/dump.txt && grep -Fq "process.platform !== 'darwin' && process.platform !== 'win32'" /tmp/dump.txt; then
+    ok "cua.patch 在且 ui-cua 带非 darwin/win32 disabled"
+  else
+    bad "缺 cua.patch / ui-cua 平台禁用表达式"
+  fi
+  if grep -Fq 'id: cua-runtime' /tmp/dump.txt; then ok "cua-runtime 组在 dump-config"; else bad "缺 cua-runtime 组"; fi
+  if [ -f /opt/dsh/node_modules/@deepseek-ai/dsh-cua/package.json ] && [ -f /opt/dsh/node_modules/@deepseek-ai/dsh-cua-windows/package.json ]; then
+    ok "cua 包已装（含 linux 可选 dsh-cua-windows）"
+  else
+    bad "缺 dsh-cua / dsh-cua-windows 包"
+  fi
 else
   skip "dump-config（引擎未就位）"
 fi

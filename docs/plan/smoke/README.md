@@ -57,3 +57,11 @@ OK 全绿（FAIL=0），且：
 - section 5 在构建机上 STRICT_BUILD_PATCHES=1 跑出「全部命中」
 - section 8 在内置插件装好后 0 skipping / 0 incompatible
 ```
+
+## rc.2 上机绿跑基线（2026-12-17）
+
+```text
+OK=16  FAIL=0  SKIP=1   退出码 0   （SKIP 只在 BOOTED=0 时是补丁标记；上机后相反）
+```
+- 新增 3 条 rc.2 CUA 断言：dump-config 含 `ui-cua` 平台禁用表达式、含 `cua-runtime` 组、rootfs 内 `dsh-cua` + `dsh-cua-windows` 包存在。
+
