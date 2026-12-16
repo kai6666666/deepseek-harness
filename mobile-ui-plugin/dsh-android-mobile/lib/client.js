@@ -5466,7 +5466,11 @@ console.warn("[dsh-android-mobile] 注册关于分节失败:", e && (e.stack || 
 			// 按「官方同款类名克隆」的方式往 ⋯ 菜单里插一项（观感/间距/hover 与官方一致）
 			function mpInjectMenuItem(list, key, label, iconSvg, onClick) {
 				if (list.querySelector('[data-mp-item="' + key + '"]')) return;
-				const sample = list.querySelector('div[class*="_itemWrap_"]');
+				/* 0.3.0 起官方 CSS Module 类名由 _itemWrap_<hash> 变为 <hash>_itemWrap（迁移指南
+				   v0.2.2-rc.2 client-module-metadata），旧的 [class*="_itemWrap_"] 失配。
+				   改按 role=menuitem 结构定位模板行，类名只用来取样式。 */
+				const sampleBtn = list.querySelector('button[role="menuitem"], [role="menuitem"]');
+				const sample = (sampleBtn && sampleBtn.closest) ? (sampleBtn.closest('div[class*="itemWrap"]') || sampleBtn.parentElement) : list.querySelector('div[class*="_itemWrap_"]');
 				if (!sample) return;
 				const wrap = document.createElement("div");
 				wrap.className = sample.className;
@@ -5474,9 +5478,13 @@ console.warn("[dsh-android-mobile] 注册关于分节失败:", e && (e.stack || 
 				const btn = document.createElement("button");
 				btn.type = "button";
 				btn.setAttribute("role", "menuitem");
-				btn.className = sample.querySelector("button") ? sample.querySelector("button").className : "";
-				const iconCls = sample.querySelector('span[class*="_itemIcon_"]')?.className || "";
-				const labelCls = sample.querySelector('span[class*="_itemLabel_"]')?.className || "";
+				const srcBtn = sampleBtn || sample.querySelector("button");
+				btn.className = srcBtn ? srcBtn.className : "";
+				const srcSpans = srcBtn ? Array.prototype.slice.call(srcBtn.querySelectorAll("span")) : [];
+				const iconSpan = srcSpans.find((s) => /itemIcon/.test(s.className || "")) || srcSpans.find((s) => s.querySelector("svg"));
+				const labelSpan = srcSpans.find((s) => /itemLabel/.test(s.className || "")) || srcSpans.filter((s) => !s.querySelector("svg") && (s.textContent || "").trim()).pop();
+				const iconCls = iconSpan ? iconSpan.className : "";
+				const labelCls = labelSpan ? labelSpan.className : "";
 				btn.innerHTML =
 					'<span class="' + iconCls + '">' +
 					(iconSvg || '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"></svg>') +
@@ -5515,9 +5523,9 @@ console.warn("[dsh-android-mobile] 注册关于分节失败:", e && (e.stack || 
 				const paint = (label) => {
 					const item = list.querySelector('[data-mp-item="view-switch"]');
 					if (!item) return;
-					const labelEl = item.querySelector('span[class*="_itemLabel_"]');
+					const labelEl = item.querySelector('span[class*="itemLabel"]') || Array.prototype.slice.call(item.querySelectorAll("span")).filter((s) => !s.querySelector("svg") && (s.textContent || "").trim()).pop();
 					if (labelEl && labelEl.textContent !== label) labelEl.textContent = label;
-					const iconEl = item.querySelector('span[class*="_itemIcon_"]');
+					const iconEl = item.querySelector('span[class*="itemIcon"]') || Array.prototype.slice.call(item.querySelectorAll("span")).find((s) => s.querySelector("svg"));
 					if (iconEl && iconEl.dataset.mpIconFor !== label) {
 						iconEl.dataset.mpIconFor = label;
 						iconEl.innerHTML = iconFor(label);
@@ -12525,18 +12533,20 @@ function mpInjectHeaderMenuItems() {
 		{ label: "浏览更多插件", icon: ICONS[0], action: () => mpNavPlugins(false) },
 		{ label: "创建你的插件", icon: ICONS[1], action: () => mpCreatePluginSession() },
 	];
-	const wraps = Array.prototype.slice.call(document.querySelectorAll('[class*="_itemWrap_"]'));
-	/* 锚点：官方「反馈」那一行 —— 两行插件入口插在它前面 */
-	const anchor = wraps.find((w) => (w.textContent || "").trim() === "反馈");
+	/* 0.3.0：类名由 _itemWrap_<hash> 变为 <hash>_itemWrap，旧选择器全挂。
+	   改为从 role=menuitem 反查包裹行（按钮文本仍是「反馈」）。 */
+	const anchorBtn = Array.prototype.slice.call(document.querySelectorAll('[role="menuitem"]')).find((b) => (b.textContent || '').trim() === '反馈');
+	const anchor = anchorBtn ? (anchorBtn.closest('div[class*="itemWrap"]') || anchorBtn.parentElement) : null;
 	if (!anchor || !anchor.parentElement) return;
 	const vp = anchor.parentElement;
 	if (vp.querySelector('[data-mp-plugin-item]')) return; /* 已注入过 */
 	targets.forEach((t) => {
 		const wrap = anchor.cloneNode(true);
 		wrap.setAttribute("data-mp-plugin-item", "1");
-		const lab = wrap.querySelector('span[class*="_itemLabel_"]');
+		const wrapSpans = Array.prototype.slice.call(wrap.querySelectorAll("span"));
+		const lab = wrap.querySelector('span[class*="itemLabel"]') || wrapSpans.filter((s) => !s.querySelector("svg") && (s.textContent || "").trim()).pop();
 		if (lab) lab.textContent = t.label;
-		const icon = wrap.querySelector('span[class*="_itemIcon_"]');
+		const icon = wrap.querySelector('span[class*="itemIcon"]') || wrapSpans.find((s) => s.querySelector("svg"));
 		if (icon) icon.style.removeProperty("display");
 		const svg = wrap.querySelector("svg");
 		if (svg) {
