@@ -82,7 +82,7 @@ cua-runtime 组下 cua-provider-registry / frame-forwarding / app-cast / cua-ani
 | `apply-patches.py --check --require-version 0.3.0-rc.2` 参数错误（实际 `--dsh-version` 是带值参数，`--require-version` 是布尔；还需 `--prefix`） | 命令改为 `apply-patches.py --prefix <engine> --dsh-version 0.3.0-rc.2 --patches runtime/patches --require-version [--check]` |
 | `check-engine-patch-marks.mjs` 少传 `<engineDir>`；且漏了 `check-engine-anchors.mjs` | 两条都写进阶段 1（先 anchors 后 patch-marks） |
 | 3 个插件只加 `dshReleases` 不抬版本 → `BundledPlugins` 版本相等不重装，老设备拿不到新 tgz | 三个插件 PATCH 版本各 +1，同时改包内版本与 `dshReleases`，验设备 state 更新 |
-| 只写「插件页 hash 审计」，没写 mobile-ui 的别名桥接与具体 hash | 明确 `qSYn7G_*`/`Y0dWHa_*` 属 ui-plugin-manager，查 `app.log` 桥接行（桥接会自动补旧类名，失败才改代码） |
+| 只写「插件页 hash 审计」，没写 mobile-ui 的别名桥接与具体 hash | 写明 `qSYn7G_*`/`Y0dWHa_*` 是 mobile-ui 旧 hash、由别名桥接维持（v2 曾误标为「属 ui-plugin-manager、预计换 hash」，v3 已按实测纠正，见 0.5.1） |
 | profile 迁移只查 `web` | 设备上实际有 `web` 与 `rescue` 两个 profile（均含 `@deepseek-ai/dsh-web-app`、无 cua-bundle）→ 两个都做前后哈希 no-op 断言 |
 | smoke 没写 `_smoke-repo-rc2` 怎么来、没写断言脚本同步 | 增加创建步骤；断言改动同步到 `_smoke/` 与仓库 `docs/plan/smoke/phase1-smoke-inner.sh` |
 | 漏了版本字符串 sweep / README 最新版回填 / `verify-rc3-device.sh` | 补进阶段 2/5/可选验收 |
@@ -101,6 +101,20 @@ cua-runtime 组下 cua-provider-registry / frame-forwarding / app-cast / cua-ani
   - `dsh-client-ui-conversation` rc.1 与 rc.2 均 `wSkVaW`（125 次）
 - CUA 行为（源码+单测）：`packages/bundle/web-app/tests/cua-platform.spec.ts` 明确断言 linux 下 `ui-cua` 不加载、**不 import `dsh-computer-use`**、`cua-runtime` 组在无 `cuaEnabled` 时过滤子行；`!!js` 的 YAML 解析在 rc.2 `app-boot` 的 config-schema 中明确受支持
 - 设备实况：`web` 与 `rescue` 两个 profile 的 `package.json` 都只有 `@deepseek-ai/dsh-base` + `@deepseek-ai/dsh-web-app`（无 `dsh-cua-bundle`）；三个随包插件 state 为 `1.0.0/1.0.0/1.0.3`、`bundled:true`
+
+### 0.5.1 v2→v3 二次评审修补（12-17）
+
+| v2 的错误/遗漏 | v3 修正 |
+|---|---|
+| 断言 `qSYn7G_*`/`Y0dWHa_*` 属 ui-plugin-manager 且 CSS 改会换 hash，并把风险标「中高」 | 实拉 npm 包对比：ui-plugin-manager rc1/rc2 均 `X_2TxG`（删一条 CSS 规则不换 hash）；conversation 均 `wSkVaW`；`qSYn7G` 是更早版本旧 hash，由 mobile-ui 既有别名桥接映射 → 风险降为「DOM 变化致视觉回归」，不再假设换 hash |
+| 要求去 `app.log` 看 `CSSModule 别名桥接` 日志 | WebView console 不写 `app.log`。改为 `logcat`/chromium console 或 CDP 查元素双类名（`qSYn7G_card` + `X_2TxG_card`） |
+| 未实测 rc.2 补丁锚点，只是计划里「要跑」 | 已实拉 npm 包预检：`make-patches --check` 6 WANT；临时引擎实际打补丁 6/6 OK；patch-marks 必检 2/2；anchors 5/5（补 `node-addon-system@0.1.2`） |
+| 未记录 CUA 在 linux 的设计保证 | 引上游 `cua-platform.spec.ts`：linux 不 import `dsh-computer-use`、cua-runtime 过滤 `cuaEnabled` 子行；`!!js` 在 app-boot config-schema 中明确支持 → CUA 风险降级，但仍保留真机断言 |
+| 随包插件只改 `manifest.json`/tgz，没写文档同步 | 补 `docs/agents/bundled-plugins.md` 文件名/state 示例、`plugin-data-repair.md` 旧 tgz 说明 |
+| 阶段 5 只写「rootfs+manifest+runtime-chunks」 | 对齐 `publish-apk.yml`：APK、`plugins-mobile-ui-1.1.0-253.zip`、`runtime-chunks.json`、`rootfs-*.tar.xz`（含 part1..3）、`manifest.json`；`SHA256SUMS.txt` 要等全部上传后重算全量（非只有 APK 一行） |
+| README 只提 `README.md` | 补 `README.en.md`（当前还停在 v0.2.2-rc.3）；另按 release checklist 补 `docs/plan/progress.md` |
+| 未写 CI 其余固定门禁 | 阶段 2 明确 JS 语法、UI 契约（`--dead`/`--max 68`）、单测三条自动门禁；若改 client.js 先本地过 |
+| smoke 断言基线只在 `_smoke` | 两处 README 基线（`_smoke/README.md` 与 `docs/plan/smoke/README.md`）都要更新 |
 
 ---
 
