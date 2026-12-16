@@ -451,4 +451,5 @@ sh "/storage/emulated/0/MT2/apks/deepseek harness/_smoke/phase1-smoke.sh"
 - 修复（`c1cd6c4`）：改为按 `role=menuitem` + `closest('div[class*="itemWrap"]')` 结构定位模板行/锚点「反馈」；样式类名用 `.find(itemLabel/itemIcon)` + svg 兜底；版本三处同源抬 `1.1.0-253`
 - 构建验证：CI run `49825837858` success（`c1cd6c4`）；`mobile-ui.zip` 1.1.0-253
 - 真机：`pm install -r /data/local/tmp/apk4.apk` **Success**（`firstInstallTime=12-15 19:26` 未变，debug 固定签名生效）；⋯ 菜单实测出现 `浏览更多插件` / `轨迹`（当前对话视图的切换项）/ `创建你的插件` / `刷新`
+- ✅ **菜单修复主人真机实测通过（12-16）**：⋯ 菜单里「浏览更多插件」「创建你的插件」「刷新」「对话⇄轨迹」四项全部可用（上一行记录的修复 `c1cd6c4` 验收完成）
 
