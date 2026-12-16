@@ -99,7 +99,7 @@
 | 会话数据层 `ctx.sessionData` + `dsh-session-data-persisted` provider | `v0.2.3-alpha.3/session-data-package` | 同上；`Session` 接口加 `readonlyView/prepare` | 回归 fork/恢复/校验 |
 | SQLite 持久化改「每事件一行」，schema v1→v3，`frameEvents` 移除，旧版打不开 v3 | `v0.2.3-alpha.2/sqlite-event-rows` | 我们默认 JSONL（不用），但 `packages/session` 下已有 `session-format-v0-to-v4` 链 | 保持 JSONL；若试用 SQLite 先备份 `.segments/sessions.sqlite*` |
 | 执行环境改名 `dsh-environment*`→`dsh-exec-host*`，线协议 `{1,0}` | `v0.2.3-alpha.4/exec-host-rename`、`v0.2.3-alpha.3/environment-protocol-1` | 我们只用 local（`DirectLaunch.kt` 直启 node），无 SSH | 低风险；清理旧行名即可 |
-| `attachment-local` 仍依赖 `sharp@0.35.5`（无 android 预构建） | `packages/attachment/attachment-local/package.json` | `engine-overlay/disable-native.yml:15` | **保持禁用** |
+| `attachment-local` 仍依赖 `sharp@0.35.5` | `packages/attachment/attachment-local/package.json` | `engine-overlay/disable-native.yml:15`（该文件已废弃） | **实际启用**（12-16 更正：PRoot glibc 下 sharp linux-arm64 可加载） |
 | `subprocess-local` 仍依赖 `node-pty@1.2.0-beta.15` + `koffi` | `packages/subprocess/subprocess-local/package.json` | `disable-native.yml:13` | **保持禁用** |
 | `koffi@3.1.1` 扩散到 fs-local / session-persistence-jsonl / session-persistence-sqlite / host-directory-picker-native | 上述四个 `package.json` | 我们需要 `fs-local`（文件读写核心） | **已真机验证通过（12-13）**：预构建 `@koromix/koffi-linux-arm64` 在 proot/glibc 2.39 下 `require` + `dlopen('libc.so.6')` + `getpid()` 全通，`--ignore-scripts` 亦可；fs-local / jsonl `import` 阶段不 eager 加载 koffi。详见 `_probe-koffi-20261213.md` |
 | overlay 自身有 YAML 缩进缺陷：`- id: ui-open-in-app` 下一行 `disabled: true` 顶格 | `engine-overlay/disable-native.yml` 倒数第 2 行 | 同一文件 | 顺手修正，否则该行可能没生效 |
@@ -186,13 +186,13 @@ dsh-settings-file / dsh-tool-subagent-report / dsh-workflow-worker-thread
 | `tools/runtime/build-runtime.sh:280` | `exec /usr/local/bin/node /opt/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js` | 启动器路径不变，需实测新 bin.js 参数 |
 | `tools/runtime/build-runtime.sh:285-294` | `npm install @deepseek-ai/dsh@$DSH_VERSION` | 体量 +56%，缓存与解包时长要重测 |
 | `runtime/patches/pins.json` | 6 个 diff × 3 个版本段（`0.2.2-rc.1/rc.3/rc.5`） | 新增 `0.3.0-rc.1` 段，旧段保留 |
-| 同上：`attachment-durability.diff` | `dsh-attachment-local/lib/index.js` | 该包在我们这儿是**禁用**的 → 补丁价值需重估 |
+| 同上：`attachment-durability.diff` | `dsh-attachment-local/lib/index.js` | 该包**实际启用**（12-16 更正）→ 补丁保留 |
 | 同上：`deepseek-tool-order.diff` | `dsh-llm-deepseek/lib/index.js` | 必重做 |
 | 同上：`fail-loud-exit.diff` | `dsh-app-boot/lib/index.js` | 必重做（救援阶梯依赖它） |
 | 同上：`image-media-type.diff` | `dsh-client-ui-conversation/lib/client.js` | 前端包已重编译，锚点必漂 |
 | 同上：`llm-tool-call-id-fallback.diff` | `dsh-llm/lib/index.js` | 必重做 |
 | 同上：`pi-ai-tool-call-id.diff` | `dsh-llm-pi-ai/lib/index.js` | `pi-ai` 在 0.3.0 有 3 条专门迁移（model-catalog / request-defaults / 1.9-catalog） |
-| `engine-overlay/disable-native.yml:13,15` | 禁 `subprocess`、`attachment-local` | 原生依赖未消，保持 |
+| `engine-overlay/disable-native.yml:13,15` | 曾禁 `subprocess`、`attachment-local` | 12-16 更正：overlay 已废弃、不参与构建；两者改为补丁放行（glibc 预构建可用） |
 | `engine-overlay/disable-native.yml` 末尾 | `ui-open-in-app` 行缩进破损 | 修正 |
 | `agnes-multimodal-plugin/dsh-agnes-multimodal/package.json:44` | `"0.2.2-rc.5": "compatible"` | 加 `0.3.0-rc.1` |
 | `market-plugin/dsh-android-market/package.json:30` | 同上 | 同上 |

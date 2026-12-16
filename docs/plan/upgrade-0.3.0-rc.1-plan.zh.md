@@ -99,7 +99,7 @@ proot -r <rootfs> -0 -w /root /usr/local/bin/node \
 
 | 补丁 | 目标模块 | 判定 |
 |---|---|---|
-| `attachment-durability.diff` | `dsh-attachment-local/lib/index.js` | 该包在我们这儿禁用 → **评估弃用** |
+| `attachment-durability.diff` | `dsh-attachment-local/lib/index.js` | 该包在 0.3.0 里**实际启用**（PRoot 是 linux-glibc，`@img/sharp-linux-arm64` 可加载）→ **保留并重生成**（0.3.0 段已入 `pins.json`） |
 | `deepseek-tool-order.diff` | `dsh-llm-deepseek/lib/index.js` | 必留（工具顺序影响模型行为） |
 | `fail-loud-exit.diff` | `dsh-app-boot/lib/index.js` | 必留（救援阶梯的判据） |
 | `image-media-type.diff` | `dsh-client-ui-conversation/lib/client.js` | 必留（图片粘贴） |
@@ -153,29 +153,18 @@ sh tools/version.sh       # preflight 必须全绿
 
 | 包 | 原生依赖 | Android 结论 |
 |---|---|---|
-| `dsh-attachment-local` | `sharp@0.35.5` | 无 android 预构建 → **继续禁用** |
+| `dsh-attachment-local` | `sharp@0.35.5` | **实际启用**（12-16 更正）：引擎跑在 PRoot Ubuntu（`process.platform=linux`、glibc），`@img/sharp-linux-arm64` + `sharp-libvips-linux-arm64` 可正常加载；`engine-overlay/disable-native.yml` 已废弃（`docs/agents/boundaries.md:15`），EngineManager 另有 fsync 容错补丁 |
 | `dsh-subprocess-local` | `node-pty@1.2.0-beta.15` + `koffi@3.1.1` | → **继续禁用** |
 | `dsh-fs-local` | `koffi@3.1.1` | **我们必须用** → ✅ 12-13 真机验证通过（`@koromix/koffi-linux-arm64` 预构建，`--ignore-scripts` 可装，`require`+`dlopen`+`getpid` 全通） |
 | `dsh-session-persistence-jsonl` | `koffi@3.1.1` | 默认 JSONL 后端 → ✅ 同上；`import` 阶段不 eager 加载 koffi |
 | `dsh-host-directory-picker-native` | `koffi@3.1.1` | 已禁用 `directory-picker`，保持 |
 | `dsh-session-persistence-sqlite` | `koffi@3.1.1` | 默认不启用；若启用需额外验证 |
 
-```yaml
-# engine-overlay/disable-native.yml 目标形态（节选）
-- id: subprocess
-  disabled: true
-- id: attachment-local
-  disabled: true
-- id: shell-env
-  disabled: true
-- id: tool-fs-search
-  disabled: true
-- id: open-in-app
-  disabled: true
-- id: ui-open-in-app
-  disabled: true          # ← 顺手修掉原文件的缩进缺陷
-- id: directory-picker
-  disabled: true
+```text
+（12-16 代码核对更正）engine-overlay/disable-native.yml 已废弃、不参与构建，
+0.3.0 的 Android 侧不再靠「禁用包」绕过原生依赖：
+  · attachment-local：PRoot 下 glibc → sharp linux-arm64 预构建可加载（设备已见 @img/sharp-linux-arm64）
+  · subprocess-local：EngineManager 已给进程检查器补 android 分支（平台判断补丁）
 ```
 
 **验收点**：`./gradlew :app:assembleSystemDebug` 成功；装机后首启能进主界面；`dump-config` 保 4 个必需 entry；koffi 已验可用（12-13 真机探针），overlay 不需为它加裁剪行。
@@ -290,7 +279,7 @@ python3 tools/check-apk-assets.py
 | 9 | 预设列表 | 预设可切换、工具白名单不错位 |
 | 10 | 会话创建/恢复/fork | 三种全过 |
 | 11 | 图片粘贴 | `image-media-type` 补丁生效 |
-| 12 | 附件能力 | `attachment-local` 禁用后不崩、有降级提示 |
+| 12 | 附件能力 | 附件可正常添加/发送（0.3.0 实际启用 `attachment-local`；12-16 主人实测通过） |
 | 13 | 内置插件页 | 10 个 mobile-ui 子包 + 3 个 tgz 全在、0 incompatible、描述无缺失 |
 | 14 | 统计药丸 | 与 `dsh go` 同文案同结构（I21） |
 | 15 | 浏览器面板（P3） | 六项（I17/I18/I19） |
@@ -413,7 +402,7 @@ sh "/storage/emulated/0/MT2/apks/deepseek harness/_smoke/phase1-smoke.sh"
 - ⚠️ **CI 每次 debug 包签名不同 —— 根因已找到并修掉**：`app/build.gradle.kts:346` 本来就设计了固定 debug 签名（`tools/dsh-debug.keystore`，密码 `android`），但该文件在 merge `b5a5961` 里被丢掉（`*.keystore` 在 .gitignore，merge 后没重新 `git add -f`），`repoDebugKs.exists()` 为假 → 回落到每个 runner 现生成的 `~/.android/debug.keystore` ⇒ `pm install -r` 报 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`。已 `git checkout 9cd3c9c -- tools/dsh-debug.keystore` 找回并 `git add -f`，提交 `f834787`。下一个测试包起可覆盖安装
 - ✅ **统计药丸运行时回归（真机截图 OCR）**：`MP_STATS_ORIGINAL = true` 生效，药丸文案仍为官方原版「`… tok · 缓存命中 …%`」（截图实测），插件未劫持、无「写 DOM→observer→再写」循环
 - 三个随包插件（`agnes-multimodal`、`android-market`、`app-pet`）的 `dsh.compatibility.dshReleases` 已补 `"0.3.0-rc.1": "compatible"`（提交 `556764f`）
-- `engine-overlay/disable-native.yml` 复核：`ui-open-in-app` 缩进行为一致（2 空格），无缺陷；`subprocess`/`attachment-local`/`shell-env`/`tool-fs-search`/`open-in-app`/`directory-picker` 维持禁用
+- `engine-overlay/disable-native.yml` 复核：**该文件已废弃、不参与构建（`docs/agents/boundaries.md:15`）**；12-16 更正：`attachment-local` 实际启用（PRoot glibc + sharp linux-arm64，设备已见 `@img/sharp-linux-arm64`，fsync 补丁标记「Android: 祖先目录」生效）
 - `MP_PLUGIN_DESCS` 与 0.3.0 包名比对：4 条历史遗留 `dsh-basic-auth`/`dsh-file-show`/`dsh-memory`/`dsh-agimage` 不在上游包名集（也不在 rc.5 里），属历史残留，本次不动
 - ✅ **签名修复已验证**：CI run `49328371696`→`49328371604` 成功（`d3d66d7`），下载 `dsh-system-debug`（16775753664）解出 v2 签名证书 SHA256 = `44:21:71:74:82:91:E0:CA:2C:C5:69:1A:28:31:80:3D:63:F8:95:50:E8:37:F1:31:E8:19:28:F6:1D:BA:D6:AC`，与仓库 `tools/dsh-debug.keystore` 指纹**逐字节一致**；已装到真机（`/data/local/tmp/rc1c.apk`，versionName 0.3.0-rc.1-1 / vc200）
 - 阶段 3 收尾核对（代码级）：
@@ -444,7 +433,7 @@ sh "/storage/emulated/0/MT2/apks/deepseek harness/_smoke/phase1-smoke.sh"
 - ✅ **#16 切后台 10 min**（12-15 22:00~22:12 实测）：HOME 后等 600 s，进程 `pid 10700` 未变、`ps` 仍为 `u0_a654`；回前台后直接续上会话，药丸「1 轮 2 步 · 265 · 66K tok · 缓存命中 3%」仍在，无重连/重建
 - ⚠️ 期间发现：若 App 长时间（约 2.5 h）无操作，系统会回收进程（回到前台需重新拉起）；属 MIUI 后台策略，**不是 10 min 断连回归项**，后续如需长驻要另看 `keep-alive` 策略
 
-**阶段 4 实测通过汇总（11 项）**：#1、#4、#5、#6、#10、#11、#13、#14、#15、#16、#17
+**阶段 4 实测通过汇总（12 项）**：#1、#4、#5、#6、#10、#11、#12、#13、#14、#15、#16、#17
 
 **附录 D 补（12-16，菜单注入失配修复）**：
 - 根因：0.3.0 CSS Module 类名由 `_<local>_<hash>` 变 `<hash>_<local>`（`packages/client/tsdown.client.ts:471/1331` `pattern:'[hash]_[local]'`），真机实测 `hRNjzW_itemWrap`/`hRNjzW_itemLabel`/`hRNjzW_itemIcon`；`mobile-ui` 里 `[class*="_itemWrap_"]`、`span[class*="_itemLabel_"]` 等 9 处选择器全部失配 ⇒ ⋯ 菜单里 `浏览更多插件`/`创建你的插件`（`mpInjectHeaderMenuItems`）、`刷新`/`对话⇄轨迹`（`mpInjectMenuItem`）全被静默 return
@@ -453,4 +442,5 @@ sh "/storage/emulated/0/MT2/apks/deepseek harness/_smoke/phase1-smoke.sh"
 - 真机：`pm install -r /data/local/tmp/apk4.apk` **Success**（`firstInstallTime=12-15 19:26` 未变，debug 固定签名生效）；⋯ 菜单实测出现 `浏览更多插件` / `轨迹`（当前对话视图的切换项）/ `创建你的插件` / `刷新`
 - ✅ **菜单修复主人真机实测通过（12-16）**：⋯ 菜单里「浏览更多插件」「创建你的插件」「刷新」「对话⇄轨迹」四项全部可用（上一行记录的修复 `c1cd6c4` 验收完成）
 - ✅ **主人真机实测通过（12-16）**：#5 悬浮球+无障碍、#6 文件长按七项、#10 会话创建/恢复/fork、#15 浏览器面板（含 I17/I18/I19）
+- ✅ **#12 附件能力（12-16 主人实测）**：可正常添加附件。**更正此前误判**：`attachment-local` 并未禁用（`engine-overlay/disable-native.yml` 已废弃；PRoot 是 linux-glibc，`@img/sharp-linux-arm64`+`sharp-libvips-linux-arm64` 在设备 rootfs 里，`attachment-local/lib/index.js` 已带 fsync 容错标记「Android: 祖先目录」）
 
