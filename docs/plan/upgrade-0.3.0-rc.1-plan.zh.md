@@ -446,3 +446,9 @@ sh "/storage/emulated/0/MT2/apks/deepseek harness/_smoke/phase1-smoke.sh"
 
 **阶段 4 实测通过汇总（7 项）**：#1、#4、#11、#13、#14、#16、#17
 
+**附录 D 补（12-16，菜单注入失配修复）**：
+- 根因：0.3.0 CSS Module 类名由 `_<local>_<hash>` 变 `<hash>_<local>`（`packages/client/tsdown.client.ts:471/1331` `pattern:'[hash]_[local]'`），真机实测 `hRNjzW_itemWrap`/`hRNjzW_itemLabel`/`hRNjzW_itemIcon`；`mobile-ui` 里 `[class*="_itemWrap_"]`、`span[class*="_itemLabel_"]` 等 9 处选择器全部失配 ⇒ ⋯ 菜单里 `浏览更多插件`/`创建你的插件`（`mpInjectHeaderMenuItems`）、`刷新`/`对话⇄轨迹`（`mpInjectMenuItem`）全被静默 return
+- 修复（`c1cd6c4`）：改为按 `role=menuitem` + `closest('div[class*="itemWrap"]')` 结构定位模板行/锚点「反馈」；样式类名用 `.find(itemLabel/itemIcon)` + svg 兜底；版本三处同源抬 `1.1.0-253`
+- 构建验证：CI run `49825837858` success（`c1cd6c4`）；`mobile-ui.zip` 1.1.0-253
+- 真机：`pm install -r /data/local/tmp/apk4.apk` **Success**（`firstInstallTime=12-15 19:26` 未变，debug 固定签名生效）；⋯ 菜单实测出现 `浏览更多插件` / `轨迹`（当前对话视图的切换项）/ `创建你的插件` / `刷新`
+
