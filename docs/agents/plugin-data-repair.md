@@ -131,6 +131,8 @@ run-as com.dsh.android sh -c '
 
 ```bash
 # 本机：从 npm 镜像拉 tarball 并解压（package/ 下就是包内容）
+# 当前随包版本为 1.0.4（随 APK 打，不在 npm；可从 APK 的 assets/bundled-plugins/ 取出）
+# 旧版 1.0.3 仍可从 npmmirror 应急：
 curl -fsSL https://registry.npmmirror.com/dsh-app-pet/-/dsh-app-pet-1.0.3.tgz -o pet.tgz
 mkdir -p x && tar xzf pet.tgz -C x
 cp -r x/package /sdcard/petfix/pet

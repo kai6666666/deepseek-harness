@@ -1,6 +1,6 @@
 {
   "name": "dsh-app-pet",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "把 DSH Android 的悬浮球变成 dsh-pet 风格的桌面宠物：24 段透明 webm 动画、随机动作链、点击回应、拖拽抛掷、七个运行状态联动。素材随包分发，装上即用。",
   "type": "module",
   "main": "./lib/index.js",
@@ -42,7 +42,8 @@
       "dshReleases": {
         "0.2.0-rc.2": "compatible",
         "0.2.2-rc.5": "compatible",
-        "0.3.0-rc.1": "compatible"
+        "0.3.0-rc.1": "compatible",
+        "0.3.0-rc.2": "compatible"
       }
     }
   }

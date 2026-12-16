@@ -1,4 +1,16 @@
 # 更新日志
+## [0.3.0-rc.2-1] — 2026-12-17（vc201：引擎升级到 dsh 0.3.0-rc.2；CUA 内置化）
+vc=201
+### 引擎
+- `tools/engine-version.txt` → `0.3.0-rc.2`；Node/PRoot/CA 不变（24.22.3 / 5.1.107.105 / 20261130ubuntu0.24.04.1）
+- 唯一删包 `@deepseek-ai/dsh-cua-bundle`；CUA 包移到 `packages/computer-use/*`，由 web-app 的 `cua.patch.yml` 管理（android/linux 下 disabled）
+- 6 个 runtime 补丁按 rc.2 重生成；`runtime/patches/pins.json` 增加 0.3.0-rc.2 段
+- app-boot 新增 `migrateCuaBundle`（profile 不含旧 cua-bundle 时 no-op）
+### 壳与插件
+- `mobile-ui` 保持 `1.1.0-253`（本次无改动）
+- 三个随包插件补 `0.3.0-rc.2: compatible` 并抬版本：market 1.0.1 / agnes 1.0.1 / app-pet 1.0.4（BundledPlugins 按版本号才重装）
+### 状态
+- 测试包（prerelease 预备），阶段 4 回归后发版；正文阶段 5 补全
 ## [0.3.0-rc.1-1] — 2026-12-13（vc200：引擎升级到 dsh 0.3.0-rc.1 的第一个测试包）
 vc=200
 ### 引擎

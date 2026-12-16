@@ -8,9 +8,9 @@
 ```text
 app/src/main/assets/bundled-plugins/
   manifest.json
-  dsh-android-market-1.0.0.tgz
-  dsh-agnes-multimodal-1.0.0.tgz
-  dsh-app-pet-1.0.3.tgz
+  dsh-android-market-1.0.1.tgz
+  dsh-agnes-multimodal-1.0.1.tgz
+  dsh-app-pet-1.0.4.tgz
 ```
 
 生成：`bash tools/build-bundled-plugins.sh`（CI 在 Gradle 前执行）。
@@ -83,7 +83,7 @@ TMPDIR=/data/data/<pkg>/files/runtime/rootfs/tmp
 {
   "initialized": true,
   "installed": {
-    "dsh-android-market": { "version": "1.0.0", "bundled": true }
+    "dsh-android-market": { "version": "1.0.1", "bundled": true }
   },
   "removed": ["dsh-app-pet"]
 }

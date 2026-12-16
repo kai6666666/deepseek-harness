@@ -1,6 +1,6 @@
 {
   "name": "dsh-android-market",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "DSH Android 插件市场：从 npm 按关键词收录插件（社区区 + 人工审核的精选区），在设置里浏览、搜索、一键安装，并对原生依赖给出 Android 兼容性警告。",
   "type": "module",
   "main": "./lib/index.js",
@@ -28,7 +28,8 @@
     "compatibility": {
       "dshReleases": {
         "0.2.2-rc.5": "compatible",
-        "0.3.0-rc.1": "compatible"
+        "0.3.0-rc.1": "compatible",
+        "0.3.0-rc.2": "compatible"
       }
     }
   },

@@ -1,6 +1,6 @@
 --- a/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js
-@@ -12102,7 +12102,7 @@
+@@ -5537,7 +5537,7 @@
  		}
  		proc.stderr.write(diagnostic);
  		if (release === void 0) {
@@ -9,7 +9,7 @@
  			return;
  		}
  		(async () => {
-@@ -12113,7 +12113,7 @@
+@@ -5548,7 +5548,7 @@
  				})]);
  			} catch (_releaseFailed) {}
  			clearTimeout(timer);

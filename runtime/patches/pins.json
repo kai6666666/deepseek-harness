@@ -24,6 +24,12 @@
           "after": "ce8030c342f140c9d4d5408eb1956dcaaa19e0a38362888c02901bcb69ec0727",
           "before": "8eae0130e2c3f36352f3ce1aaeaed49c04886d9f77528d399612eafb06108fa9"
         }
+      },
+      "0.3.0-rc.2": {
+        "node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js": {
+          "after": "ce8030c342f140c9d4d5408eb1956dcaaa19e0a38362888c02901bcb69ec0727",
+          "before": "8eae0130e2c3f36352f3ce1aaeaed49c04886d9f77528d399612eafb06108fa9"
+        }
       }
     },
     "deepseek-tool-order.diff": {
@@ -49,6 +55,12 @@
         "node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js": {
           "after": "a0c45801bff912b002f6fe4bc62d636e70e5ac3b799528b70977e72244c82da7",
           "before": "345685cade987b5155cd071d9d0e86d56beab71e5f312876f94540398e6fbc63"
+        }
+      },
+      "0.3.0-rc.2": {
+        "node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js": {
+          "after": "7aaef79367ec7995d6040a61be5988c05bcdc02d4b4250d923ae60b8e55cc0b1",
+          "before": "01957ea15b98476d67b8c4e1f8bd1c48682ffdb6bc184e4afe42289a120a8782"
         }
       }
     },
@@ -76,6 +88,12 @@
           "after": "547e9321443b6aeba86910db38cf26c585bed0a086f2c2a15717e3be93ecf4da",
           "before": "38bf4048eb3e9a74007dd0fc74226fbeb72d724eb6c9ec0424f689028aae9554"
         }
+      },
+      "0.3.0-rc.2": {
+        "node_modules/@deepseek-ai/dsh-app-boot/lib/index.js": {
+          "after": "b8500ff3e546fe0aae0adb4e18364c74ad45ec07e10479f9112bca2b4ed45897",
+          "before": "97f6fdd5beb6eaa9765ed113c090ce3385f23e0891748ea167237cd9799efbfe"
+        }
       }
     },
     "image-media-type.diff": {
@@ -98,6 +116,12 @@
         }
       },
       "0.3.0-rc.1": {
+        "node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js": {
+          "after": "aca3b147e2184a79c445c6335387f475ad122081197e6568ef4a2471b3f6951e",
+          "before": "6bc8a50d7032c42eca5ba2b16b73777a5cf3624fb1586ee1b98f0df95b623d53"
+        }
+      },
+      "0.3.0-rc.2": {
         "node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js": {
           "after": "aca3b147e2184a79c445c6335387f475ad122081197e6568ef4a2471b3f6951e",
           "before": "6bc8a50d7032c42eca5ba2b16b73777a5cf3624fb1586ee1b98f0df95b623d53"
@@ -128,6 +152,12 @@
           "after": "cfcd729a661ae0d8ccccf6a88342085394fe5db2fb423f883f8f142d85ac21c3",
           "before": "12f852f21227ccd1fdff34d7bbb88a689a3a6cb513507449cc64fbb1b49848ac"
         }
+      },
+      "0.3.0-rc.2": {
+        "node_modules/@deepseek-ai/dsh-llm/lib/index.js": {
+          "after": "cfcd729a661ae0d8ccccf6a88342085394fe5db2fb423f883f8f142d85ac21c3",
+          "before": "12f852f21227ccd1fdff34d7bbb88a689a3a6cb513507449cc64fbb1b49848ac"
+        }
       }
     },
     "pi-ai-tool-call-id.diff": {
@@ -150,6 +180,12 @@
         }
       },
       "0.3.0-rc.1": {
+        "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
+          "after": "01dfe23b5b974c3e143134e99c2d5f7eb100848bb81bfdf461ff655573dfa30c",
+          "before": "ed9e91ce1ee502cf9838a6ccd9dc718fe9ec46b49d99eeb3134135e14b19e83d"
+        }
+      },
+      "0.3.0-rc.2": {
         "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
           "after": "01dfe23b5b974c3e143134e99c2d5f7eb100848bb81bfdf461ff655573dfa30c",
           "before": "ed9e91ce1ee502cf9838a6ccd9dc718fe9ec46b49d99eeb3134135e14b19e83d"
