@@ -433,7 +433,7 @@ sh "/storage/emulated/0/MT2/apks/deepseek harness/_smoke/phase1-smoke.sh"
 - ✅ **#16 切后台 10 min**（12-15 22:00~22:12 实测）：HOME 后等 600 s，进程 `pid 10700` 未变、`ps` 仍为 `u0_a654`；回前台后直接续上会话，药丸「1 轮 2 步 · 265 · 66K tok · 缓存命中 3%」仍在，无重连/重建
 - ⚠️ 期间发现：若 App 长时间（约 2.5 h）无操作，系统会回收进程（回到前台需重新拉起）；属 MIUI 后台策略，**不是 10 min 断连回归项**，后续如需长驻要另看 `keep-alive` 策略
 
-**阶段 4 实测通过汇总（13 项）**：#1、#4、#5、#6、#7、#10、#11、#12、#13、#14、#15、#16、#17
+**阶段 4 实测通过汇总（14 项）**：#1、#3、#4、#5、#6、#7、#10、#11、#12、#13、#14、#15、#16、#17
 
 **附录 D 补（12-16，菜单注入失配修复）**：
 - 根因：0.3.0 CSS Module 类名由 `_<local>_<hash>` 变 `<hash>_<local>`（`packages/client/tsdown.client.ts:471/1331` `pattern:'[hash]_[local]'`），真机实测 `hRNjzW_itemWrap`/`hRNjzW_itemLabel`/`hRNjzW_itemIcon`；`mobile-ui` 里 `[class*="_itemWrap_"]`、`span[class*="_itemLabel_"]` 等 9 处选择器全部失配 ⇒ ⋯ 菜单里 `浏览更多插件`/`创建你的插件`（`mpInjectHeaderMenuItems`）、`刷新`/`对话⇄轨迹`（`mpInjectMenuItem`）全被静默 return
@@ -444,4 +444,5 @@ sh "/storage/emulated/0/MT2/apks/deepseek harness/_smoke/phase1-smoke.sh"
 - ✅ **主人真机实测通过（12-16）**：#5 悬浮球+无障碍、#6 文件长按七项、#10 会话创建/恢复/fork、#15 浏览器面板（含 I17/I18/I19）
 - ✅ **#12 附件能力（12-16 主人实测）**：可正常添加附件。**更正此前误判**：`attachment-local` 并未禁用（`engine-overlay/disable-native.yml` 已废弃；PRoot 是 linux-glibc，`@img/sharp-linux-arm64`+`sharp-libvips-linux-arm64` 在设备 rootfs 里，`attachment-local/lib/index.js` 已带 fsync 容错标记「Android: 祖先目录」）
 - ✅ **#7 `method4` 外部文件打开（12-16 主人实测）**：冷启动 / 热启动两种状态下，presented 文件卡经 Android「用手机应用打开」都能打开正确文件（双文件 A/B 内容区分验证）
+- ✅ **#3 WebView 兼容降级（12-16 代码+设备日志核实）**：APK assets 无 `webview-compat.zip`（只有 `webview-polyfill.js`）；`EngineManager.kt:764` 捕获 `FileNotFoundException` 后只记 `Log.i("未打包 WebView 降级前端（webview-compat.zip），按内核原样运行")`，设备 `files/logs/app.log` 实测出现该行 → `ensureWebViewCompat()` 走 no-op、不误触发
 
