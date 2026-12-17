@@ -2725,3 +2725,12 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
   `python3 _dl.py url <URL> <out> [--sha HEX]` / `python3 _dl.py art <artifact_id> <out> [--total N] [--sha HEX]`；
   4 线程 8MB 分片、断点续跑、签名 URL 过期自动重解析、合并时计算 sha256 并可校验。
   实测：Release 小文件 839 B（sha `c21b2bed…`）与 Actions artifact 54,516 B 两种模式均通过。
+
+## §4.53 v0.3.0-rc.2-1：引擎升 dsh 0.3.0-rc.2（vc201，prerelease）
+- 上游：rc.2 小版本修补；唯一删包 `@deepseek-ai/dsh-cua-bundle`，CUA 包移到 `packages/computer-use/*` 由 web-app `cua.patch.yml` 管理（Linux/Android disabled，上游 `cua-platform.spec.ts` 已覆盖）；app-boot 新增 `migrateCuaBundle`；ui-plugin-manager 新 `plugins.item.control` / `cardEnd` 恒渲染；ui-session-panel 折叠预算修复；`agent-loop.agents` 配置放宽；实测 rc1/rc2 ui-plugin-manager CSS hash 均 `X_2TxG`（mobile-ui 旧 hash `qSYn7G` 由别名桥接映射，不需改代码）。
+- 代码：`tools/engine-version.txt`→0.3.0-rc.2；app→0.3.0-rc.2-1/vc201；mobile-ui 保持 1.1.0-253；6 补丁重生成（仅 fail-loud-exit 行号上下文变），pins 追加 rc2 段；三随包插件补 rc2 兼容并抬版本 market1.0.1/agnes1.0.1/app-pet1.0.4。
+- CI：run `49880970946`，attempt1 因 `verify-engine.sh` 下载 kotlin-compiler 临时 curl 429 失败，`rerun-failed-jobs` attempt2 **success**（runtime/assemble 均绿）。
+- 资产：runtime artifact 187,621,636 B；debug APK 215,099,382 B；release APK 215,083,582 B（sha256 `8200d9fb52e292db02ff3baec5105f01445f2b53486ead4a931b3eb2888f8fad`）；rootfs tar 116,197,248 B（+605,640）；`check-apk-assets.py` 20/20。
+- 真机：覆盖装 debug `firstInstallTime` 未变；首启进度屏 61%，boot.timeline total=100293ms；冷启动 1175 ms；state 三插件升到 1.0.1/1.0.1/1.0.4；`rescue`/`web/cordis.patch.yml` 哈希不变，`web/package.json` 仅 bundled 依赖路径更新；`app.log` 无 cua/migrate/`did not activate`；smoke OK=16/FAIL=0/SKIP=1；主人真机 18 项回归全部通过。
+- 不变量：I20 mobile-ui 三处同源；I22 带 `-N` tag 走 API 手工建 prerelease；CHANGELOG/vc 与版本同提交（CI `version.sh --check` 硬门禁）。
+

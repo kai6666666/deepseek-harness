@@ -322,5 +322,24 @@ git tag pre-0.3.0-rc.2-rollback upgrade/v0.3.0-rc.1 && git push origin pre-0.3.0
 | profile 迁移 | `rescue/package.json` 与 `rescue/cordis.patch.yml`、`web/cordis.patch.yml` 哈希与启动前一致；`web/package.json` 仅三个随包插件依赖路径从旧 tgz 更新到新版本（BundledPlugins 正常升级）；四文件 grep `cua` 均 0；rescue/web 无 `cua-runtime` 插入 |
 | smoke | 第一次（booted=0）：**OK=13 FAIL=0 SKIP=1**（apply-patches 6/6 OK，patch-marks 按规则 SKIP）；第二次（booted=1，含新增 3 条 CUA 断言）：**OK=16 FAIL=0 SKIP=1**（apply SKIP 属设计，patch-marks 必检 2/2） |
 | CUA 断言 | dump-config 含 `ui-cua` 的 `!!js process.platform !== 'darwin' && process.platform !== 'win32'` 与 `cua-runtime` 组；rootfs 已装 `dsh-cua`/`dsh-cua-windows`/`dsh-computer-use`/`dsh-frame-forwarding`，版本均 0.3.0-rc.2；`app.log` 无 cua/migrate 异常，无 `did not activate` |
-| 待做 | 阶段 4 的 18 项真机回归（含 #13 插件页、#1 冷启动、#14/#15 等）与阶段 5 发版 |
+| 后续 | 阶段 4 见附录 B（主人实测全部通过）；阶段 5 见附录 C |
 
+---
+
+## 附录 B：阶段 4 真机回归（2026-12-17）
+
+主人真机实测 **全部 18 项通过（18/18）**。本轮 rc.2 变更重点也已覆盖：
+- `#13` 内置插件页：ui-plugin-manager 改版（`cardEnd` 恒渲染、`plugins.item.control`、CSS hash 仍 `X_2TxG`）+ 三个随包插件新版本（1.0.1 / 1.0.1 / 1.0.4）正常显示与管理
+- `#1` 冷启动 1175 ms（`am start -W TotalTime`）
+- `#14` 统计药丸、`#15` 浏览器面板、会话活动面板折叠、CUA 在 Android 无入口且不报错
+- profile 迁移 no-op：`rescue` 两文件哈希未变；`web/cordis.patch.yml` 未变；`web/package.json` 仅随包插件依赖从旧 tgz 更新到新版本，四文件 grep `cua` 均 0
+- 打包/冒烟：`check-apk-assets.py` 20/20；smoke **OK=16 / FAIL=0 / SKIP=1**
+
+---
+
+## 附录 C：阶段 5 发版（2026-12-17）
+
+- tag/release：`v0.3.0-rc.2-1`（prerelease，GitHub API 手工建，I22）
+- APK：`dsh-android-0.3.0-rc.2-1-arm64.apk` 215,083,582 B，sha256 `8200d9fb52e292db02ff3baec5105f01445f2b53486ead4a931b3eb2888f8fad`
+- 配套：`plugins-mobile-ui-1.1.0-253.zip`、`runtime-chunks.json`、`rootfs-arm64-v8a.tar.xz`（116,197,248 B）、`rootfs-part1..3-arm64-v8a.tar.xz`、`manifest.json`、`SHA256SUMS.txt`
+- 发布后自检：`tools/check-tag-source.sh v0.3.0-rc.2-1 refs/heads/upgrade/v0.3.0-rc.2`、`gh release view ... --json isPrerelease,assets`、逐项 `sha256sum -c`

@@ -51,11 +51,11 @@ APK
 
 ### Install
 
-Download the latest release (**v0.2.2-rc.3**, system WebView, arm64-v8a):
+Download the latest pre-release (**v0.3.0-rc.2-1**, vc201 / versionCode 201, engine dsh 0.3.0-rc.2, system WebView, arm64-v8a):
 
 | Package | applicationId | Download |
 |---|---|---|
-| `dsh-android-0.2.2-rc.3-arm64.apk` | `com.dsh.android` | [Download](https://github.com/kai6666666/deepseek-harness/releases/download/v0.2.2-rc.3/dsh-android-0.2.2-rc.3-arm64.apk) |
+| `dsh-android-0.3.0-rc.2-1-arm64.apk` | `com.dsh.android` | [Download](https://github.com/kai6666666/deepseek-harness/releases/download/v0.3.0-rc.2-1/dsh-android-0.3.0-rc.2-1-arm64.apk) |
 
 All versions: [Releases](https://github.com/kai6666666/deepseek-harness/releases).
 

@@ -70,6 +70,17 @@ sh _verify_vc186.sh        # AI 浏览器面板 P3 六项：C 全屏 / ①自动
 - `docs/plan/progress.md` 追加一节
 - 工作区 `method4-*-plan.md` / `report.md` 追加小节（含证据与不变量）
 
+## 8. 引擎小版本升级（0.3.0-rc.2 起）
+
+1. 代码对比：`docs/upgrade-guide/v<新版本>/` 新增条目；确认 Node/PRoot/CA 是否变动；核对改动的 client 包 CSS Module hash（用 npm 实拉 rc1/rc2 `lib/client.js` 对比，别只看源码猜）。
+2. 版本：`tools/engine-version.txt`、`tools/app-version.txt`（versionCode 递增）、`tools/verify-engine-upgrade.sh` 里的引擎断言、`CHANGELOG.md` 顶部小节（含 `vc=`）、`docs/changelog/<versionName>.md` 模板。
+3. 补丁：`make-patches.py --engine <rc副本> --version <版本> --check` → `make-patches.py` 生成 diff/pins（保留旧段）→ `apply-patches.py --require-version` 6/6；`check-engine-patch-marks` 必检 2/2；`check-engine-anchors.mjs` 全中。
+4. 随包插件：改动 `dshReleases` 兼容表时**必须同步抬插件版本**（`BundledPlugins` 只按版本比较重装）；跑 `tools/build-bundled-plugins.sh`。
+5. 出包：`apk.yml` dispatch（`strict_assets=1`）；临时网络 429 可用 `rerun-failed-jobs` 重试；`check-apk-assets.py` 20/20。
+6. 真机：覆盖装 debug 验 vc；首启解包进度；`smoke`（首次 booted=0 验 apply-patches，重启 booted=1 验 patch marks）；`bundled-plugins-state.json` 版本；`profiles/{web,rescue}` 迁移 no-op（web 的 bundled 依赖路径更新属正常）；`app.log` 无 cua/migrate/`did not activate`；CUA 在 Android 无入口。
+7. 回归：rc.1 的 18 项清单 + 本次改动重点（UI hash/插件页/会话折叠等）；全绿后按 I22 用 API 手工建 prerelease tag。
+8. 发布资产：APK、`plugins-mobile-ui-<ver>.zip`、`runtime-chunks.json`、`rootfs-*.tar.xz`（全量+分片）、`manifest.json`；等全部上传后重算全量 `SHA256SUMS.txt`（非只 APK 一行）。
+
 ## 常见失败对照
 
 | 现象 | 原因 | 处理 |
