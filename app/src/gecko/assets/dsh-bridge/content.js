@@ -87,6 +87,7 @@ const snapshot = {
   //     只能经快照缓存。不推这一条，context-menu 的 ③④⑥⑦ 在 Gecko 下永远是灰的。
   //   默认全 false：没拿到快照时宁可不解锁，也不要「点了没反应」。
   localFile: '{"save":false,"saveAs":false,"open":false,"share":false}',
+  lanAccess: '{}',
 };
 
 /** 是否已经装过（同一次 document 生命周期内只装一次）。 */
@@ -183,6 +184,7 @@ function onNativeMessage(msg) {
     if (typeof msg.logSummary === 'string') snapshot.logSummary = msg.logSummary;
     if (typeof msg.shizuku === 'string') snapshot.shizuku = msg.shizuku;
     if (typeof msg.localFile === 'string') snapshot.localFile = msg.localFile;
+    if (typeof msg.lanAccess === 'string') snapshot.lanAccess = msg.lanAccess;
     return;
   }
 
@@ -372,7 +374,7 @@ const PAGE_SHIM_SOURCE = `(function (post) {
  * 而它要调用的那几个原生侧函数以参数形式传进去（它们是 exportFunction 的
  * 返回值，跨边界是合法的）。
  */
-const BRIDGE_INSTALLER_SOURCE = `(function (post, getRoot, getBubble, getPairingEnabled, getAppearance, getLogSummary, getShizuku, getLocalFile) {
+const BRIDGE_INSTALLER_SOURCE = `(function (post, getRoot, getBubble, getPairingEnabled, getAppearance, getLogSummary, getShizuku, getLocalFile, getLanAccess) {
   // ⚠️ **无条件覆盖**，不能写成「已有就跳过」。content script 重跑时传进来的
   //   post 是**新的**函数对象（闭包着新的原生端口），而旧 DSHAndroid 里的方法
   //   还指着**旧的** post → 旧端口（可能已断）。保留旧对象的结果是页面调了方法
@@ -430,6 +432,8 @@ const BRIDGE_INSTALLER_SOURCE = `(function (post, getRoot, getBubble, getPairing
     //   其中 saveLocalFile 在 system 版是同步返回落盘路径的，这里没法同步 ——
     //   返回一个说明性字符串，前端 get 到非空值就会显示「已提交」而不是「保存失败」。
     localFileBridgeState: function () { return getLocalFile(); },
+    lanAccessState: function () { return getLanAccess(); },
+    lanAccessSetEnabled: function (enabled) { post('lanAccessSetEnabled', [!!enabled]); },
     saveLocalFile: function (url, name) {
       post('saveLocalFile', [String(url), String(name)]);
       return '（Gecko：已提交下载）';
@@ -519,12 +523,13 @@ function installBridge() {
   const getShizuku = exportFunction(function () { return String(snapshot.shizuku); }, pageWindow);
   // 本地文件桥能力探针同构：原生推快照、页面同步读缓存（`localFileBridgeState()`）。
   const getLocalFile = exportFunction(function () { return String(snapshot.localFile); }, pageWindow);
+  const getLanAccess = exportFunction(function () { return String(snapshot.lanAccess); }, pageWindow);
 
   try {
     // 在页面世界现造安装器，再把导出函数喂进去 —— 对象因此在页面世界出生，
     // 不需要（也不能）克隆。见 BRIDGE_INSTALLER_SOURCE 的说明。
     pageWindow.eval(BRIDGE_INSTALLER_SOURCE)(
-      post, getRoot, getBubble, getPairingEnabled, getAppearance, getLogSummary, getShizuku, getLocalFile);
+      post, getRoot, getBubble, getPairingEnabled, getAppearance, getLogSummary, getShizuku, getLocalFile, getLanAccess);
     log('[dsh-bridge] 桥已装入页面世界: ' + typeof pageWindow.DSHAndroid);
   } catch (e) {
     // 桥装不上 ⇒ 设置页的气泡开关 / root 状态 / 无线调试配对三块静默失效。

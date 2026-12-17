@@ -30,6 +30,7 @@ class ProotHost(
     private val dshHome: File = File(context.filesDir, "home/.dsh"),
     private val workspace: File = File(context.filesDir, "workspace"),
     private val phoneStorage: File? = defaultPhoneStorage(context),
+    private val remoteLan: RemoteLanConfig? = null,
 ) {
     @Volatile private var process: Process? = null
     private var pump: Thread? = null
@@ -39,6 +40,7 @@ class ProotHost(
     /** 本次 launch 是否走了 direct（免 proot）；EngineManager 用它写 engine.ready 的 runtime 字段。 */
     @Volatile var launchedDirect: Boolean = false
         private set
+    @Volatile private var forwarder: LanForwarder? = null
     private var readyOrEof = CountDownLatch(1)
     private val lastLines: MutableList<String> = Collections.synchronizedList(ArrayList())
     private val runId = UUID.randomUUID().toString()
@@ -119,7 +121,7 @@ class ProotHost(
         // ── P4-a：direct（免 proot）直启 ──────────────────────────────────────
         // 只对 web profile 尝试；工具/诊断的一次性 node 命令（startCommand）恒走 proot：
         //   direct 下 guest 绝对路径没有 bind 语义，工具输出会跟 proot 对不上。
-        if (!forceProot && command == null && profile == "web") {
+        if (!forceProot && command == null && profile == "web" && remoteLan == null) {
             val filesDir = context.filesDir
             if (!DirectLaunch.enabled(filesDir)) {
                 DshLog.i(TAG, "direct=off reason=disabled")
@@ -146,7 +148,7 @@ class ProotHost(
 
         val vars = mapOf(
             "{NATIVE_LIB_DIR}" to nativeLibDir, "{ROOTFS}" to rootfs.canonicalPath,
-            "{TMP}" to tmpDir.absolutePath, "{PORT}" to "0",
+            "{TMP}" to tmpDir.absolutePath, "{PORT}" to (remoteLan?.localPort?.toString() ?: "0"),
         )
         fun expand(value: String) = vars.entries.fold(value) { s, (k, v) -> s.replace(k, v) }
         // Secrets go to a 0600 file inside the already-bound $DSH_HOME, not into argv.
@@ -165,6 +167,9 @@ class ProotHost(
             // （/data/data/...），而 absolutePath 是 /data/user/0/...；两者的字符串
             // 在 guest 内只存在前者，用 absolutePath 会让引擎 ENOENT 打不开 --patch。
             overlays.map { it.canonicalPath }, command, guestEnvFile,
+            webOptions = if (remoteLan != null && command == null && profile == "web")
+                listOf(listOf("--public-url", remoteLan.publicUrl), listOf("--trusted-host", remoteLan.lanIp))
+            else emptyList(),
         )
         val argv = ArrayList<String>()
         fun bind(f: File, guest: String = f.canonicalPath) {
@@ -252,6 +257,10 @@ class ProotHost(
         ensureGuestNetworkConfig()
         // jniLibs 是原生唯一来源：proot / loader / libtalloc / libandroid-shmem 全在
         // nativeLibraryDir（P1）。这里不再解 assets 到 files/proot-libs。
+        if (remoteLan != null && command == null && profile == "web") {
+            val f = forwarder ?: LanForwarder(remoteLan).also { forwarder = it }
+            f.start()
+        }
         val pb = ProcessBuilder(argv).directory(context.filesDir).redirectErrorStream(mergeError)
         pb.environment().apply {
             clear()
@@ -267,9 +276,14 @@ class ProotHost(
         Log.i(TAG, "launch: profile=$profile patches=${overlays.size} pidFile=$guestPidFile command=${command?.firstOrNull() ?: "dsh"}")
         // B：ProcessBuilder.start() 本身会 fork+exec，是 PRoot 首段的真实开销
         val t = System.nanoTime()
-        return pb.start().also {
-            process = it
-            DshLog.i(TAG, "spawn.cost ms=" + (System.nanoTime() - t) / 1_000_000)
+        return try {
+            pb.start().also {
+                process = it
+                DshLog.i(TAG, "spawn.cost ms=" + (System.nanoTime() - t) / 1_000_000)
+            }
+        } catch (t: Throwable) {
+            closeForwarder()
+            throw t
         }
     }
 
@@ -325,9 +339,17 @@ class ProotHost(
                         if (lastLines.size > 400) lastLines.removeAt(0)
                     }
                     runCatching { onLine(line) }.onFailure { Log.w(TAG, "Output callback: ${it.message}") }
-                    if (tokenUrl == null) manifest.tokenRegex.find(line)?.let { m ->
-                        tokenUrl = m.groupValues[1] + "?token=" + m.groupValues.last()
-                        readyOrEof.countDown()
+                    if (tokenUrl == null) {
+                        val m = manifest.tokenRegex.find(line) ?: FALLBACK_TOKEN_REGEX.find(line)
+                        if (m != null) {
+                            val tk = m.groupValues.last()
+                            tokenUrl = if (remoteLan != null) {
+                                "http://127.0.0.1:" + remoteLan.localPort + "/?token=" + tk
+                            } else {
+                                m.groupValues[1] + "?token=" + tk
+                            }
+                            readyOrEof.countDown()
+                        }
                     }
                     Log.i(TAG, "[web] $line")
                 }
@@ -337,6 +359,7 @@ class ProotHost(
         } finally {
             outputClosed = true
             readyOrEof.countDown()
+            closeForwarder()
         }
     }
 
@@ -407,7 +430,13 @@ class ProotHost(
     }
 
     /** Scoped shutdown: a try-boot host never scans-and-kills another host's Node. */
+    private fun closeForwarder() {
+        val f = forwarder
+        forwarder = null
+        runCatching { f?.close() }
+    }
     @Synchronized fun stop(): Boolean {
+        closeForwarder()
         val p = process ?: return true
         val prootPid = ProcPid.of(p)?.toInt()
             ?: Regex("pid=(\\d+)").find(p.toString())?.groupValues?.get(1)?.toIntOrNull()
@@ -438,6 +467,7 @@ class ProotHost(
 
     companion object {
         const val TAG = "ProotHost"
+        private val FALLBACK_TOKEN_REGEX = Regex("""^dsh web: (https?://[^/\s]+/)\?token=([A-Za-z0-9_-]+)""")
 
         /** The privileged helpers use exactly the same binds, env and loader as the engine. */
         fun startNodeCommand(

@@ -23,6 +23,7 @@ internal object ProotLaunch {
         patches: List<String>,
         command: List<String>? = null,
         envFile: String? = null,
+        webOptions: List<List<String>> = emptyList(),
     ): List<String> {
         require(Regex("[A-Za-z0-9][A-Za-z0-9._-]*").matches(profile)) { "Invalid profile name" }
         val env = source.indexOf("{GUEST_ENV}")
@@ -38,8 +39,14 @@ internal object ProotLaunch {
             source1 + "echo \$\$ > ${quote(pid)}; exec " + command.joinToString(" ", transform = ::quote)
         } else {
             val old = "/usr/local/bin/dsh web {PATCHES}"
-            val raw = source.last()
-            require(raw.contains(old) && raw.contains(originalPid)) { "Unexpected web launch anchor" }
+            val raw0 = source.last()
+            require(raw0.contains(old) && raw0.contains(originalPid)) { "Unexpected web launch anchor" }
+            val raw = if (webOptions.isEmpty()) raw0 else {
+                val extra = webOptions.joinToString(" ") { args -> args.joinToString(" ", transform = ::quote) }
+                val at = raw0.lastIndexOf(" --no-open")
+                require(at >= 0) { "Unexpected web options anchor" }
+                raw0.substring(0, at) + " " + extra + raw0.substring(at)
+            }
             source1 + raw.replace(old, "/usr/local/bin/dsh --profile ${quote(profile)} {PATCHES}")
                 .replace(originalPid, quote(pid))
                 .replace("{PATCHES}", patchArgs)

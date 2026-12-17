@@ -148,6 +148,10 @@ interface PageBridge {
      * @param text 要写入的文本。
      * @return 是否写入成功（失败时页面侧可回退提示）。
      */
+    /** 局域网访问状态（JSON 文本）：enabled / available / lanIp。 */
+    fun lanAccessState(): String
+    /** 开关局域网访问；实际重启引擎由原生侧负责。 */
+    fun lanAccessSetEnabled(enabled: Boolean)
     fun writeClipboard(text: String): Boolean
 
     /**

@@ -2,6 +2,7 @@ package com.dsh.android
 
 import com.dsh.android.log.BootTimeline
 import android.content.Context
+import com.dsh.android.runtime.LanAccess
 import com.dsh.android.runtime.ProotHost
 import com.dsh.android.runtime.RootfsInstaller
 import com.dsh.android.runtime.RuntimeFailure
@@ -6779,7 +6780,11 @@ class EngineManager private constructor(private val context: Context) {
         runCatching { RuntimeFiles.sweepStale(File(context.filesDir, "runtime"), android.os.Process.myPid().toLong()) }
             .onSuccess { if (it.isNotEmpty()) Log.i(TAG, "启动清扫残留：" + it.joinToString()) }
             .onFailure { Log.w(TAG, "启动清扫失败：" + it.message) }
-        val host = ProotHost(context, manifest, dshHome = dshHome, workspace = workspaceDir)
+        val remoteLan = if (targetProfile == PROFILE_NAME) LanAccess.prepare(context) else null
+        if (remoteLan != null) {
+            Log.i(TAG, "局域网访问：public=${remoteLan.publicUrl} local=127.0.0.1:${remoteLan.localPort}")
+        }
+        val host = ProotHost(context, manifest, dshHome = dshHome, workspace = workspaceDir, remoteLan = remoteLan)
         val proc = try {
             synchronized(lifecycleLock) {
                 if (!currentStart(generation)) return
@@ -8531,7 +8536,7 @@ class EngineManager private constructor(private val context: Context) {
           *      （99 → 100 / 33 → 34），否则会回退，设备上静默跑回没有这张卡的旧 UI。
           *      ⚠️ 两个戳都 bump（本常量 99 → 100，-CompatVersion 33 → 34）。
           */
-        private const val MOBILE_UI_VERSION = "1.1.0-253"
+        private const val MOBILE_UI_VERSION = "1.1.0-254"
         private const val MOBILE_UI_STAMP = ".mobile_ui_version"
 
         // ── 出厂默认设置 ─────────────────────────────────────────────

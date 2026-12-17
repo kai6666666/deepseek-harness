@@ -715,6 +715,10 @@ private class SystemPageBridge(private val impl: PageBridge) {
     fun bubbleTapRefreshSeq(): Int = impl.bubbleTapRefreshSeq()
 
     @android.webkit.JavascriptInterface
+    fun lanAccessState(): String = impl.lanAccessState()
+    @android.webkit.JavascriptInterface
+    fun lanAccessSetEnabled(enabled: Boolean) = impl.lanAccessSetEnabled(enabled)
+    @android.webkit.JavascriptInterface
     fun writeClipboard(text: String): Boolean = impl.writeClipboard(text)
 
     /** 页面诊断（写进 app.log，见 `PageBridge.pageDiag` 的说明）。 */

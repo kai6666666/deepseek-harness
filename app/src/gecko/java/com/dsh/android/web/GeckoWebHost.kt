@@ -706,6 +706,8 @@ class GeckoWebHost(
                     "bubbleBadgeConfig" -> b.bubbleBadgeConfig()
                     "bubbleTapRefreshSeq" -> b.bubbleTapRefreshSeq()
                     // 剪贴板（登录页「复制登录链接」）。⚠️ 与 system 版逐条对齐。
+                    "lanAccessSetEnabled" -> b.lanAccessSetEnabled(args.optBoolean(0))
+                    "lanAccessState" -> pushSnapshot()
                     "writeClipboard" -> b.writeClipboard(args.optString(0, ""))
                     "pageDiag" -> b.pageDiag(args.optString(0, ""))
                     /* ── R2 本地桥（2026-12-06）：与 system 版逐条对齐 ──────────────
@@ -824,6 +826,7 @@ class GeckoWebHost(
             // ⚠️ 不推这一条，Gecko flavor 下 context-menu 的 ③④⑥⑦ 永远是灰的
             //   （前端只认探针，不做 typeof 猜测）。
             .put("localFile", callbacks.bridge.localFileBridgeState())
+            .put("lanAccess", callbacks.bridge.lanAccessState())
         postToExtension(msg)
     }
 

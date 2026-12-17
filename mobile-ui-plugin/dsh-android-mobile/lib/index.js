@@ -382,6 +382,7 @@ async function probe() {
 // ─────────────────────────────────────────────────────────────────────────────
 
 const DEV_ENV_ROUTE = '/api/dsh-android/devenv';
+const DEV_ENV_SIZE_ROUTE = '/api/dsh-android/devenv/size';
 
 /** app 私有目录：与 Kotlin 侧 `filesDir` 同一个路径（包名固定 com.dsh.android）。 */
 // ⚠️ 不能写死包名：P4 把 applicationId 换成了 io.github.ccch1mneyyy.dsh，
@@ -418,53 +419,53 @@ const DEV_ENV_IDS = new Set([
 	'all',
 ]);
 
-/** 跑 `dsh-env.mjs status --json` 并解析。失败返回 null（UI 显示「无法获取状态」）。 */
-function devEnvStatus() {
+/** 通用：跑 dsh-env 子命令并解析 JSON；超时杀进程组，失败返回 null。 */
+function devEnvCommand(args, timeoutMs, label) {
 return new Promise((resolve) => {
-const child = spawn(DEV_ENV_NODE, [DEV_ENV_SCRIPT, 'status', '--json'], {
+const child = spawn(DEV_ENV_NODE, [DEV_ENV_SCRIPT, ...args], {
 cwd: DEV_ENV_FILES,
+detached: true,
 env: DEV_ENV_IS_PROOT
 ? {
-...process.env,
-DSH_FILES: DEV_ENV_FILES,
-PREFIX: '/usr',
-HOME: process.env.HOME || '/root',
-TMPDIR: process.env.TMPDIR || '/tmp',
+...process.env, DSH_FILES: DEV_ENV_FILES, PREFIX: '/usr',
+HOME: process.env.HOME || '/root', TMPDIR: process.env.TMPDIR || '/tmp',
 }
 : {
-...process.env,
-PREFIX: path.join(DEV_ENV_FILES, 'termux/usr'),
+...process.env, PREFIX: path.join(DEV_ENV_FILES, 'termux/usr'),
 HOME: path.join(DEV_ENV_FILES, 'termux/home'),
 TMPDIR: path.join(DEV_ENV_FILES, 'termux/usr/tmp'),
 },
 });
 let out = '';
 let err = '';
+let timedOut = false;
 child.stdout.on('data', (d) => { out += d; });
 child.stderr.on('data', (d) => { err += d; });
-// 体检要 du 一次整个 files 目录，慢一点，给 20 秒。
-const timer = setTimeout(() => { try { child.kill(); } catch { /* 忽略 */ } }, 20000);
+const timer = setTimeout(() => {
+timedOut = true;
+try { process.kill(-child.pid, 'SIGKILL'); } catch { try { child.kill(); } catch {} }
+}, timeoutMs);
 child.on('exit', (code) => {
 clearTimeout(timer);
+if (timedOut) { console.warn(`[dsh-android-mobile] devenv ${label} 超时（${timeoutMs}ms）`); resolve(null); return; }
 if (code !== 0) {
-if (err) console.warn(`[dsh-android-mobile] devenv status 失败: ${err.slice(0, 200)}`);
+console.warn(`[dsh-android-mobile] devenv ${label} 失败(exit=${code}): ${(err || out).slice(0, 200)}`);
 resolve(null);
 return;
 }
-try {
-resolve(JSON.parse(out));
-} catch {
-resolve(null);
-}
+try { resolve(JSON.parse(out)); } catch { console.warn(`[dsh-android-mobile] devenv ${label} JSON 解析失败`); resolve(null); }
 });
 child.on('error', (e) => {
 clearTimeout(timer);
-console.warn(`[dsh-android-mobile] devenv spawn 失败: ${e.message}`);
+console.warn(`[dsh-android-mobile] devenv ${label} spawn 失败: ${e.message}`);
 resolve(null);
 });
 });
 }
-
+const DEV_ENV_STATUS_TIMEOUT_MS = 30000;
+const DEV_ENV_SIZE_TIMEOUT_MS = 90000;
+function devEnvStatus() { return devEnvCommand(['status', '--json'], DEV_ENV_STATUS_TIMEOUT_MS, 'status'); }
+function devEnvSize() { return devEnvCommand(['size', '--json'], DEV_ENV_SIZE_TIMEOUT_MS, 'size'); }
 /**
  * 状态缓存 + 并发去重。
  *
@@ -509,6 +510,17 @@ async function devEnvStatusCached(force) {
 	return devEnvInflight;
 }
 
+let devEnvSizeCache = { at: 0, data: null };
+let devEnvSizeInflight = null;
+const DEV_ENV_SIZE_TTL = 10 * 60 * 1000;
+async function devEnvSizeCached(force) {
+if (!force && devEnvSizeCache.data && Date.now() - devEnvSizeCache.at < DEV_ENV_SIZE_TTL) return devEnvSizeCache.data;
+if (devEnvSizeInflight) return devEnvSizeInflight;
+devEnvSizeInflight = devEnvSize()
+.then((d) => { if (d) devEnvSizeCache = { at: Date.now(), data: d }; return d; })
+.finally(() => { devEnvSizeInflight = null; });
+return devEnvSizeInflight;
+}
 /** 读任务文件；不存在视为「没有任务」。 */
 async function devEnvJob() {
 try {
@@ -768,6 +780,7 @@ if (action !== 'reset') {
 
 try {
 devEnvCache = { at: 0, data: null }; // 动作后状态必变 → 下次强制重算
+ devEnvSizeCache = { at: 0, data: null }; devEnvSizeInflight = null;
 const job = await devEnvStart(action, action === 'reset' ? ['all'] : ids);
 send(202, { ok: true, job });
 } catch (e) {
@@ -777,6 +790,18 @@ send(500, { error: String(e?.message ?? e) });
 },
 }), 'dsh-android-mobile: dev environment route');
 
+// 开发环境占用大小：与快速状态分开，首次 du 可能 30s；不阻塞状态接口。
+ctx.effect(() => ctx.webServer.register({
+ kind: 'exact',
+ path: DEV_ENV_SIZE_ROUTE,
+ handler: async (req, res) => {
+  const send = (code, body) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
+  if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { allow: 'GET, HEAD' }); res.end(); return; }
+  const size = await devEnvSizeCached(devEnvWantForce(req));
+  if (req.method === 'HEAD') { res.writeHead(200); res.end(); return; }
+  send(200, { ok: Boolean(size), size });
+ },
+}), 'dsh-android-mobile: dev environment size route');
 // 预热：插件挂载 3 s 后静默算一次状态。用户第一次进「开发环境」直接命中缓存，
 // 而不是对着 13 s 的空白 loading。失败无声（真失败时页面自己会报）。
 ctx.effect(() => {

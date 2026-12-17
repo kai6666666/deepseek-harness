@@ -26,6 +26,48 @@ const PREFIX = '/usr';
 const HOME = process.env.DSH_USER_HOME || '/root';
 const STATE_FILE = path.join(FILES, 'devenv/env-state.json');
 const BIN = path.join(PREFIX, 'bin');
+const SIZE_CACHE = path.join(FILES, 'devenv/size-cache.json');
+const SIZE_TTL_MS = 10 * 60 * 1000;
+function ensureManDirs() {
+  const dirs = [];
+  for (let i = 1; i <= 8; i++) dirs.push('/usr/share/man/man' + i);
+  dirs.push('/usr/share/doc', '/usr/share/info');
+  for (const d of dirs) { try { fs.mkdirSync(d, { recursive: true }); } catch {} }
+}
+function readSizeCache() {
+  try {
+    const c = JSON.parse(fs.readFileSync(SIZE_CACHE, 'utf8'));
+    return c && typeof c === 'object' ? c : {};
+  } catch { return {}; }
+}
+function writeSizeCache(c) {
+  try {
+    fs.mkdirSync(path.dirname(SIZE_CACHE), { recursive: true });
+    const tmp = SIZE_CACHE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(c));
+    fs.renameSync(tmp, SIZE_CACHE);
+  } catch {}
+}
+function clearSizeCache() { try { fs.unlinkSync(SIZE_CACHE); } catch {} }
+function cachedSize(p) {
+  const c = readSizeCache();
+  const e = (c.dirs && c.dirs[p]) || (p === '/usr' && c.totalMb != null ? { mb: c.totalMb, at: c.at || 0 } : null);
+  if (!e || Date.now() - Number(e.at || 0) > SIZE_TTL_MS) return null;
+  return Number.isFinite(Number(e.mb)) ? Number(e.mb) : null;
+}
+function dirSizeMb(p) {
+  const hit = cachedSize(p);
+  if (hit !== null) return hit;
+  const r = runSync('du', ['-sk', p], 60000);
+  if (r.code !== 0) return null;
+  const mb = Math.round(Number((r.out.split(/\s+/)[0] || '0')) / 1024) || 0;
+  const c = readSizeCache();
+  c.at = Date.now(); c.dirs = c.dirs || {}; c.dirs[p] = { mb, at: Date.now() };
+  if (p === '/usr') c.totalMb = mb;
+  writeSizeCache(c);
+  return mb;
+}
+
 
 function pickBin(...candidates) {
   for (const c of candidates) {
@@ -254,23 +296,22 @@ function normalizeVersion(item, out) {
 
 // ── dpkg 快照与体积 ──────────────────────────────────────────────────────────
 function dpkgSnapshot() {
-  const r = runSync('dpkg-query', ['-W', '-f=${Package}\t${Installed-Size}\n'], 60000);
+  const r = runSync('dpkg-query', ['-W', '-f=${db:Status-Status}\t${Package}\t${Installed-Size}\n'], 60000);
   const map = new Map();
   for (const line of (r.out || '').split('\n')) {
-    const [name, kb] = line.split('\t');
-    if (name) map.set(name.trim(), Number(kb || 0));
+    const [status, name, kb] = line.split('\t');
+    if (status === 'installed' && name) map.set(name.trim(), Number(kb || 0));
   }
   return map;
 }
-
 function sizeOf(item, state, snap) {
   const st = state.items[item.id];
   if (!st) return null;
   let kb = 0;
   for (const p of st.pkgs || []) kb += snap.get(p) || 0;
   if (st.dirs) for (const d of st.dirs) {
-    const r = runSync('du', ['-sk', d], 60000);
-    kb += Number((r.out.split(/\s+/)[0] || '0')) || 0;
+    const mb = cachedSize(d);
+    if (mb !== null) kb += mb * 1024;
   }
   return kb ? Math.round(kb / 1024) : 0;
 }
@@ -281,19 +322,27 @@ function sizeOf(item, state, snap) {
  * 已删除。单运行时下 $PREFIX 固定为 /usr，apt 包不再把前缀写死到包名路径。
  */
 async function installApt(item, state, say) {
+  ensureManDirs();
   const before = dpkgSnapshot();
   await ensureAptIndex(say);
   say(`apt-get install -y ${item.pkgs.join(' ')}`);
   const aptFlags = ['install', '-y', '--no-install-recommends'];
-  const r = await runStream('apt-get', [...aptFlags, ...item.pkgs], say);
+  let r = await runStream('apt-get', [...aptFlags, ...item.pkgs], say);
+  if (r.code !== 0 && /dpkg|not fully installed|unmet dependencies|dependency problems/i.test(r.out || '')) {
+    say('检测到 dpkg 半配置状态，尝试修复');
+    ensureManDirs();
+    await runStream('dpkg', ['--configure', '-a'], say, 180000);
+    await runStream('apt-get', ['-f', 'install', '-y'], say, 300000);
+    r = await runStream('apt-get', [...aptFlags, ...item.pkgs], say);
+  }
   if (r.code !== 0) throw new Error(`apt 安装失败（exit ${r.code}）`);
   const after = dpkgSnapshot();
-  const added = [...after.keys()].filter((p) => !before.has(p));
+  const added = [...new Set([...item.pkgs, ...[...after.keys()].filter((p) => !before.has(p))])]
+    .filter((p) => after.has(p));
   let pr = probeOf(item);
   if (!pr.ok) throw new Error('装完了但探测不到可执行文件');
   return { pkgs: added, version: pr.version };
 }
-
 async function installPip(item, state, say) {
   const py = path.join(BIN, 'python3');
   if (!fileExists(py)) throw new Error('需要先安装 Python');
@@ -527,31 +576,36 @@ function statusData() {
     };
   });
 
-  const DF_PATH = '/';
-  const df = runSync('df', ['-k', DF_PATH], 20000);
-  const last = (df.out || '').trim().split('\n').pop() || '';
-  const parts = last.split(/\s+/);
-  const freeMb = parts.length >= 4 ? Math.round(Number(parts[3]) / 1024) : null;
-
+  const freeMb = freeSpaceMb();
   return {
     version: 2,
     prefix: PREFIX,
     stateFile: STATE_FILE,
     builtin,
-    totalMb: dirSizeMb('/usr'),
+    totalMb: cachedSize('/usr'),
     freeMb,
     protectedList: PROTECTED,
     groups,
   };
 }
-
-function dirSizeMb(p) {
-  const r = runSync('du', ['-sk', p], 60000);
-  return Math.round(Number((r.out.split(/\s+/)[0] || '0')) / 1024) || 0;
+function freeSpaceMb() {
+  const df = runSync('df', ['-k', '/'], 20000);
+  const last = (df.out || '').trim().split('\n').pop() || '';
+  const parts = last.split(/\s+/);
+  return parts.length >= 4 ? Math.round(Number(parts[3]) / 1024) : null;
+}
+function sizeData() {
+  const totalMb = dirSizeMb('/usr');
+  const state = readState();
+  for (const st of Object.values(state.items || {})) {
+    for (const d of st.dirs || []) dirSizeMb(d);
+  }
+  return { totalMb, freeMb: freeSpaceMb(), at: Date.now() };
 }
 
 function printStatus() {
   const d = statusData();
+  if (d.totalMb == null) d.totalMb = dirSizeMb('/usr');
   log('── DSH 开发环境（分组）──────────────────────');
   log(`PREFIX = ${d.prefix}`);
   log(`占用   = ${d.totalMb} MB` + (d.freeMb != null ? `   可用 = ${d.freeMb} MB` : ''));
@@ -620,6 +674,7 @@ async function runTasks(ids, action) {
   const aptLoop = (async () => { for (const it of aptQueue) results.push(await runOne(it)); })();
   const fastLoop = Promise.all(fastQueue.map(async (it) => results.push(await runOne(it))));
   await Promise.all([aptLoop, fastLoop]);
+  clearSizeCache();
   return results;
 }
 
@@ -646,7 +701,11 @@ const [cmd = 'status', ...rest] = process.argv.slice(2);
 const asJson = rest.includes('--json');
 
 try {
+  ensureManDirs();
   switch (cmd) {
+    case 'size':
+      console.log(JSON.stringify(sizeData()));
+      break;
     case 'status':
       if (asJson) console.log(JSON.stringify(statusData()));
       else printStatus();
@@ -692,7 +751,7 @@ try {
     }
 
     default:
-      throw new Error(`用法: dsh-env.mjs [status [--json]|install <id...>|remove <id...>|reset|adopt|verify <id>]`);
+      throw new Error(`用法: dsh-env.mjs [status [--json]|size [--json]|install <id...>|remove <id...>|reset|adopt|verify <id>]`);
   }
 } catch (e) {
   console.error(`✗ ${e.message}`);

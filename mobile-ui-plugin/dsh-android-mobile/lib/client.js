@@ -11405,6 +11405,7 @@ setTimeout(function(){ try { mpEnsureRefreshItem(); } catch (_) { /* 静默 */ }
 // `job.running` 与 `logTail`。**不要在 POST 里等**：装 Rust 要几分钟。
 // ─────────────────────────────────────────────────────────────────
 const MP_DEV_API = "/api/dsh-android/devenv";
+const MP_DEV_SIZE_API = "/api/dsh-android/devenv/size";
 const MP_DEV_NS = "dsh-android-mobile.devenv";
 
 const MP_DEV_ZH = {
@@ -11422,6 +11423,7 @@ const MP_DEV_ZH = {
 	unknown: "无法获取状态（引擎插件未激活？）",
 	space: (total, free) => `已用 ${total} MB · 可用 ${free} MB`,
 	freeOnly: (total) => `已用 ${total} MB`,
+	sizePending: (free) => free != null ? `占用计算中… · 可用 ${free} MB` : "占用计算中…",
 	confirmRemove: (names) => `以下项将被卸载：\n${names}\n\n继续？`,
 	busy: "已有任务在运行",
 	logTitle: "任务输出",
@@ -11443,6 +11445,7 @@ const MP_DEV_EN = {
 	unknown: "Status unavailable (engine plugin not active?)",
 	space: (total, free) => `${total} MB used · ${free} MB free`,
 	freeOnly: (total) => `${total} MB used`,
+	sizePending: (free) => free != null ? `Calculating usage… · ${free} MB free` : "Calculating usage…",
 	confirmRemove: (names) => `These will be removed:\n${names}\n\nContinue?`,
 	busy: "A task is already running",
 	logTitle: "Task output",
@@ -11512,37 +11515,60 @@ function mpDevEnvSection() {
 	const [confirming, setConfirming] = React.useState(false);
 	const timerRef = React.useRef(null);
 
-	const load = React.useCallback(async (opts) => {
-		const force = Boolean(opts && opts.force);
-		// 先用上次快照渲染（切走再回来的场景），再后台刷新；force=1 时跳过
-		if (!force && mpDevSnapshot) setState({ phase: "ready", ...mpDevSnapshot, error: "" });
-		const ctl = typeof AbortController === "function" ? new AbortController() : null;
-		const to = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) {} }, 10000) : null;
-		try {
-			const res = await fetch(MP_DEV_API, {
-				cache: "no-store",
-				signal: ctl ? ctl.signal : undefined,
-				// 强制刷新走 header（exact 路由会把 query 剥掉）
-				headers: force ? { "x-dsh-force": "1" } : undefined,
-			});
-			const data = await res.json();
-			if (data && data.status) mpDevSnapshot = data; // 只缓存成功的完整状态
-			setState({ phase: "ready", ...data, error: "" });
-			if (data && data.job && data.job.running) {
-				if (timerRef.current) clearTimeout(timerRef.current);
-				timerRef.current = setTimeout(() => { load(); }, 2000);
-			}
-		} catch (e) {
-			const msg = e && e.name === "AbortError"
-				? "宿主端 10 秒没有响应（/api/dsh-android/devenv）"
-				: String((e && e.message) || e || "读取失败");
-			setState({ phase: "ready", ok: false, error: msg, status: null });
-		} finally {
-			if (to) clearTimeout(to);
-		}
-	}, []);
-
-	React.useEffect(() => { load(); return () => { if (timerRef.current) clearTimeout(timerRef.current); }; }, [load]);
+const loadSize = React.useCallback(async (force) => {
+const ctl = typeof AbortController === "function" ? new AbortController() : null;
+const to = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) {} }, 90000) : null;
+try {
+const res = await fetch(MP_DEV_SIZE_API, {
+cache: "no-store",
+signal: ctl ? ctl.signal : undefined,
+headers: force ? { "x-dsh-force": "1" } : undefined,
+});
+const d = await res.json();
+if (d && d.ok && d.size && typeof d.size.totalMb === "number") {
+const apply = (s) => (s && s.status ? { ...s, status: { ...s.status, totalMb: d.size.totalMb, freeMb: d.size.freeMb ?? s.status.freeMb } } : s);
+setState(apply);
+if (mpDevSnapshot) mpDevSnapshot = apply(mpDevSnapshot);
+}
+} catch (e) { /* size 失败不清空状态，保留当前显示 */ }
+finally { if (to) clearTimeout(to); }
+}, []);
+const load = React.useCallback(async (opts) => {
+const force = Boolean(opts && opts.force);
+if (!force && mpDevSnapshot) setState({ phase: "ready", ...mpDevSnapshot, error: "" });
+const ctl = typeof AbortController === "function" ? new AbortController() : null;
+const to = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) {} }, 30000) : null;
+try {
+const res = await fetch(MP_DEV_API, {
+cache: "no-store",
+signal: ctl ? ctl.signal : undefined,
+headers: force ? { "x-dsh-force": "1" } : undefined,
+});
+const data = await res.json();
+if (data && data.status) {
+mpDevSnapshot = data;
+setState({ phase: "ready", ...data, error: "" });
+if (data.status.totalMb == null || force) loadSize(force);
+} else {
+setState((prev) => (prev && prev.status) ? { ...prev, error: "" } : { phase: "ready", ...data, error: "" });
+if (force) loadSize(true);
+}
+if (data && data.job && data.job.running) {
+if (timerRef.current) clearTimeout(timerRef.current);
+timerRef.current = setTimeout(() => { load(); }, 2000);
+}
+} catch (e) {
+const msg = e && e.name === "AbortError"
+? "宿主端 30 秒没有响应（/api/dsh-android/devenv）"
+: String((e && e.message) || e || "读取失败");
+setState((prev) => (prev && prev.status)
+? { ...prev, error: msg }
+: { phase: "ready", ok: false, error: msg, status: null });
+} finally {
+if (to) clearTimeout(to);
+}
+}, [loadSize]);
+React.useEffect(() => { load(); if (mpDevSnapshot && mpDevSnapshot.status && mpDevSnapshot.status.totalMb == null) loadSize(false); return () => { if (timerRef.current) clearTimeout(timerRef.current); }; }, [load, loadSize]);
 
 	const groups = (state.status && state.status.groups) || [];
 	const running = Boolean(state.job && state.job.running);
@@ -11681,7 +11707,7 @@ function mpDevEnvSection() {
 		groups.length ? groups.map(groupCard) : React.createElement("div", { style: MP_DEV_S.card },
 			React.createElement("p", { style: Object.assign({}, MP_DEV_S.intro, { margin: "0 0 8px" }) },
 				state.error || t("unknown")),
-			React.createElement("button", { style: MP_DEV_S.btn, onClick: load }, "重新读取")),
+			React.createElement("button", { style: MP_DEV_S.btn, onClick: () => { load({ force: true }); loadSize(true); } }, "重新读取")),
 
 confirming && plan.remove.length ? React.createElement("div", { style: Object.assign({}, MP_DEV_S.card, { borderColor: "#d05050" }) },
 React.createElement("div", { style: { fontSize: "13px", whiteSpace: "pre-wrap" } },
@@ -11694,11 +11720,13 @@ React.createElement("button", { style: MP_DEV_S.btnPrimary, onClick: applyPlan }
 		error ? React.createElement("p", { style: Object.assign({}, MP_DEV_S.intro, { color: "#d05050" }) }, error) : null,
 
 		React.createElement("div", { style: MP_DEV_S.foot },
-			React.createElement("span", null, status && status.freeMb != null
-				? t("space", status.totalMb, status.freeMb)
-				: t("freeOnly", status ? status.totalMb : 0)),
+			React.createElement("span", null, status
+				? (status.totalMb != null
+					? (status.freeMb != null ? t("space", status.totalMb, status.freeMb) : t("freeOnly", status.totalMb))
+					: t("sizePending", status.freeMb))
+				: t("freeOnly", 0)),
 			React.createElement("span", { style: { flex: 1 } }),
-			React.createElement("button", { style: MP_DEV_S.btn, disabled, onClick: load }, t("refresh")),
+			React.createElement("button", { style: MP_DEV_S.btn, disabled, onClick: () => { load({ force: true }); loadSize(true); } }, t("refresh")),
 			React.createElement("button", { style: MP_DEV_S.btn, disabled, onClick: skip }, t("skip")),
 			React.createElement("button", { style: MP_DEV_S.btnPrimary, disabled, onClick: applyPlan },
 				busy || running ? t("applying") : t("apply")),
@@ -11715,6 +11743,87 @@ React.createElement("button", { style: MP_DEV_S.btnPrimary, onClick: applyPlan }
 	);
 }
 
+// ─────────────────────────────────────────────────────────────────
+// 局域网访问分节（DSH 仍绑 127，由原生 TCP 转发器暴露到 LAN）
+// ─────────────────────────────────────────────────────────────────
+const MP_LAN_NS = "dsh-android-mobile.lan";
+const MP_LAN_TEXT = {
+zh: {
+nav: "局域网访问", title: "局域网访问",
+intro: "开启后，局域网内的其它设备可以访问本机 DSH（用于扫码登录/配对）。日常使用请保持关闭。",
+on: "已开启", off: "已关闭", ip: "本机地址", noip: "未检测到可用的局域网 IPv4（请连接 Wi-Fi）",
+enable: "开启", disable: "关闭", restart: "切换后引擎会自动重启",
+bridge: "原生桥不可用（仅 system 版支持？）",
+},
+en: {
+nav: "LAN access", title: "LAN access",
+intro: "When enabled, other devices on the LAN can reach DSH for QR login/pairing. Keep off for normal use.",
+on: "Enabled", off: "Disabled", ip: "Address", noip: "No LAN IPv4 found (connect to Wi-Fi)",
+enable: "Enable", disable: "Disable", restart: "The engine restarts after toggling",
+bridge: "Native bridge unavailable",
+},
+};
+function mpLanAccessSection() {
+const React = mpPrivReact;
+const dict = (typeof document !== "undefined" && (document.documentElement.lang || "").toLowerCase().startsWith("en")) ? MP_LAN_TEXT.en : MP_LAN_TEXT.zh;
+const [st, setSt] = React.useState({ phase: "loading", enabled: false, available: false, lanIp: null });
+const [busy, setBusy] = React.useState(false);
+const load = React.useCallback(() => {
+try {
+const b = window.DSHAndroid;
+if (!b || typeof b.lanAccessState !== "function") { setSt({ phase: "ready", enabled: false, available: false, lanIp: null, noBridge: true }); return; }
+const j = JSON.parse(String(b.lanAccessState() || "{}"));
+setSt({ phase: "ready", enabled: !!j.enabled, available: !!j.available, lanIp: j.lanIp || null });
+} catch (e) { setSt({ phase: "ready", enabled: false, available: false, lanIp: null, error: String(e && e.message || e) }); }
+}, []);
+React.useEffect(() => { load(); }, [load]);
+const toggle = () => {
+try {
+const b = window.DSHAndroid;
+if (!b || typeof b.lanAccessSetEnabled !== "function") return;
+setBusy(true);
+b.lanAccessSetEnabled(!st.enabled);
+setTimeout(() => { load(); setBusy(false); }, 1600);
+} catch (e) { setBusy(false); }
+};
+return React.createElement("div", { style: MP_DEV_S.section },
+React.createElement("h2", { style: MP_DEV_S.heading }, dict.title),
+React.createElement("p", { style: MP_DEV_S.intro }, dict.intro),
+React.createElement("div", { style: MP_DEV_S.card },
+React.createElement("div", { style: MP_DEV_S.row },
+React.createElement("span", { style: MP_DEV_S.name }, dict.ip),
+React.createElement("span", { style: MP_DEV_S.ver }, st.lanIp || dict.noip)),
+React.createElement("div", { style: MP_DEV_S.row },
+React.createElement("span", { style: MP_DEV_S.name }, st.enabled ? dict.on : dict.off),
+React.createElement("span", { style: { flex: 1 } }),
+React.createElement("button", { style: MP_DEV_S.btn, disabled: busy || st.noBridge, onClick: toggle }, st.enabled ? dict.disable : dict.enable)),
+React.createElement("p", { style: MP_DEV_S.intro }, st.noBridge ? dict.bridge : dict.restart)),
+st.error ? React.createElement("p", { style: Object.assign({}, MP_DEV_S.intro, { color: "#d05050" }) }, st.error) : null,
+);
+}
+function mpRegisterLanAccessSection(ctx) {
+if (mpPrivReact === null) {
+try { mpPrivReact = require("react"); } catch (e) { mpPrivReact = null; }
+}
+if (!mpPrivReact) return;
+try {
+ctx.inject(["slots", "locale"], (scope) => {
+scope.effect(
+() => scope.locale.register(MP_LAN_NS, { zh: { nav: MP_LAN_TEXT.zh.nav }, en: { nav: MP_LAN_TEXT.en.nav } }),
+"dsh-android-mobile: 局域网访问字典",
+);
+scope.slots.inject("settings.section", () => scope.slots.register({
+name: "settings.section",
+id: "dsh-android-lan",
+order: 24,
+label: () => MP_LAN_TEXT.zh.nav,
+locale: MP_LAN_NS,
+}, mpLanAccessSection));
+});
+} catch (e) {
+console.warn("[dsh-android-mobile] 注册局域网访问分节失败:", e && (e.stack || e.message || e));
+}
+}
 /** 注册「开发环境」分节（order 27，排在运行日志 28 之前）。 */
 function mpRegisterDevEnvSection(ctx) {
 	if (mpPrivReact === null) {
@@ -12712,6 +12821,7 @@ if (!window.__mpHeaderMenuTimer) {
 			mpRegisterBubbleSection(ctx);
 			mpRegisterLogsSection(ctx);
 			mpRegisterDevEnvSection(ctx);
+			mpRegisterLanAccessSection(ctx);
 			mpRegisterAboutSection(ctx);
 			/* 修复 30c：注册 views.actions，让官方 ⋯ 及其「浏览更多插件 / 创建你的插件」
 			   菜单由官方渲染；官方按宽度裁 tab 的问题由「tabs 容器保持 360px 宽」解决。 */

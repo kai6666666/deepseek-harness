@@ -203,7 +203,7 @@ internal object BootTimingPreload {
         try { process.stderr.write('[boot-timing] ' + text + '\n'); } catch (e) { }
     }
     if (!IS_ENGINE) {
-        note('skip pid=' + process.pid + ' entry=' + ENTRY);
+        // 非引擎子进程：完全静音，避免污染 helper 的 stderr（dsh-env status 等）。
         return;
     }
 
@@ -306,7 +306,7 @@ internal object BootTimingPreload {
         }
     };
 
-    var TOKEN_RE = /dsh web: http:\/\/127\.0\.0\.1:\d+\/\?token=/;
+    var TOKEN_RE = /dsh web: https?.+token=/;
     function hookStream(stream) {
         if (!stream || typeof stream.write !== 'function') return;
         var orig = stream.write;
@@ -407,7 +407,7 @@ import path from 'node:path';
 const entry = String(process.argv[1] || '').replace(/\\/g, '/');
 const isEngine = entry.endsWith('@deepseek-ai/dsh/lib/bin.js');
 if (!isEngine) {
-  process.stderr.write('[boot-timing-esm] skip entry=' + entry + '\n');
+  // 非引擎子进程：静音（同上）
 } else {
   const base = process.env.DSH_FILES || process.env.DSH_HOME || '/tmp';
   const logFile = base.endsWith('/logs') ? path.join(base, 'boot-timing-esm.log') : path.join(base, 'logs', 'boot-timing-esm.log');

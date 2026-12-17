@@ -1,4 +1,20 @@
 # 更新日志
+## [0.3.0-rc.2-2] — 2026-12-17（vc202：开发环境状态/Java安装/局域网远程访问修复）
+vc=202
+### 开发环境
+- 新增 `dsh-env.mjs size --json` 与 `/api/dsh-android/devenv/size`；状态接口不再跑 `du`，占用缓存 10 分钟，安装/卸载后清理缓存
+- `/devenv` 状态超时 30s、size 90s；前后端超时对齐，超时杀进程组；失败保留旧快照
+- `BootTimingPreload` 非引擎子进程静音，不再污染 `dsh-env` stderr
+### Java / Gradle
+- `build-runtime.sh` prune 后重建 `/usr/share/man/man1..8`、`/usr/share/doc`、`/usr/share/info`；`dsh-env.mjs` 启动时自补并安装前确保目录
+- `dpkgSnapshot()` 只收 `installed` 包；`installApt()` 把 `item.pkgs` 强制纳入状态，修复半配置包卸载不掉
+- apt 失败命中 dpkg 半配置时自动 `dpkg --configure -a` + `apt-get -f install -y` 并重试一次
+### 远程连接（局域网访问）
+- 新增「局域网访问」设置分节与 `LanAccess`/`LanForwarder`：DSH 仍绑 `127.0.0.1:P`，由 Kotlin TCP 转发 `LAN_IP:F → 127.0.0.1:P`
+- 启动参数注入 `--public-url http://LAN_IP:F/ --trusted-host LAN_IP`；`remote-connection` 恢复二维码登录；本机 WebView 仍用 127 安全源
+- `ProotHost` 通用 token fallback + 本机 tokenUrl 重写；`BootTimingPreload` 正则放宽；新 runtime manifest tokenLine 正则通用
+### 状态
+- 测试包（prerelease 预备），本地/CI 验证后发布
 ## [0.3.0-rc.2-1] — 2026-12-17（vc201：引擎升级到 dsh 0.3.0-rc.2；CUA 内置化）
 vc=201
 ### 引擎

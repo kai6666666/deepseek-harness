@@ -2281,6 +2281,23 @@ class MainActivity : AppCompatActivity() {
             Log.i(DshApplication.TAG, "页面诊断: $text")
         }
 
+        override fun lanAccessState(): String = LanAccess.statusJson(this@MainActivity)
+        override fun lanAccessSetEnabled(enabled: Boolean) {
+            val app = applicationContext
+            if (enabled && LanAccess.lanIpv4() == null) {
+                Log.w(DshApplication.TAG, "开启局域网访问被拒：没有可用的非回环 IPv4")
+                runOnUiThread { Toast.makeText(app, "没有可用的局域网 IPv4（请先连接 Wi-Fi）", Toast.LENGTH_LONG).show() }
+                return
+            }
+            val changed = LanAccess.isEnabled(app) != enabled
+            LanAccess.setEnabled(app, enabled)
+            Log.i(DshApplication.TAG, "设置页切换局域网访问: $enabled changed=$changed")
+            if (changed) {
+                Thread { EngineManager.get(app).requestRestart("局域网访问 ${if (enabled) "开启" else "关闭"}") }.start()
+            } else if (enabled) {
+                runOnUiThread { Toast.makeText(app, "已开启，重启引擎后生效", Toast.LENGTH_SHORT).show() }
+            }
+        }
         /**
          * 写系统剪贴板（供页面侧「复制登录链接」用）。
          *
