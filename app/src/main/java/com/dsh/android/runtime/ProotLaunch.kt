@@ -42,7 +42,7 @@ internal object ProotLaunch {
             val raw0 = source.last()
             require(raw0.contains(old) && raw0.contains(originalPid)) { "Unexpected web launch anchor" }
             val raw = if (webOptions.isEmpty()) raw0 else {
-                val extra = webOptions.joinToString(" ") { args -> args.joinToString(" ", transform = ::quote) }
+                val extra = webOptions.joinToString(" ") { args -> args.joinToString(" ") { quote(it) } }
                 val at = raw0.lastIndexOf(" --no-open")
                 require(at >= 0) { "Unexpected web options anchor" }
                 raw0.substring(0, at) + " " + extra + raw0.substring(at)
