@@ -1,6 +1,6 @@
 # 修复方案：开发环境状态/Java 安装/远程连接局域网访问（2026-12-17）
 
-> 状态：最终确认版，开始执行。基线分支 `upgrade/v0.3.0-rc.2`（25bb00b），新分支 `fix/devenv-remote`。
+> 状态：已执行并真机验证（本文件落盘于工作区 `_fix-devenv-remote-plan.md`）。基线分支 `upgrade/v0.3.0-rc.2`（25bb00b），实现分支 `fix/devenv-remote`。
 
 ## 1. 开发环境「无法获取状态」
 
@@ -59,3 +59,17 @@ LAN 设备 → http://LAN_IP:F → Kotlin LanForwarder → 127.0.0.1:P
 - `app/src/main/java/com/dsh/android/runtime/ProotHost.kt`、`ProotLaunch.kt`、`BootTimingPreload.kt`
 - `app/src/main/java/com/dsh/android/EngineManager.kt`、`MainActivity.kt`、`web/PageBridge.kt`
 - `app/src/system/java/.../SystemWebHost.kt`、`app/src/gecko/java/.../GeckoWebHost.kt`、`app/src/gecko/assets/dsh-bridge/content.js`
+
+---
+
+## 5. 执行记录（2026-12-17）
+
+- 提交：`51dc4c8` 计划落盘；`92dd93a` 全部代码修复；`b0584d6` 补 `MainActivity` import / `ProotLaunch` 兼容。版本 `0.3.0-rc.2-2 / vc202`，mobile-ui `1.1.0-254`。
+- CI：run `50057589823` **success**（runtime + assembleSystemDebug）；`check-apk-assets.py` **20/20**；APK 215,175,918 B。
+- 设备：`cmd package install -r` 成功，vc202 覆盖安装，firstInstallTime 未变；首启正常加载。
+- 开发环境：新 `dsh-env.mjs status --json` 真机探针 **6s**（旧 30s）且输出合法 JSON；`size --json` **25s** 生成缓存 `{totalMb, freeMb, at}`；`/devenv` 与 `/devenv/size` 拆开；日志不再出现 `devenv status 失败`。
+- Java/Gradle：用新 `dsh-env.mjs` 真机跑 `install java.jdk` 成功（114s，4 个 openjdk 包写入 state）；`install java.gradle` 成功（4.4.1）。`ensureManDirs` 已创建 `rootfs/usr/share/man/man1`。
+- 远程连接：设置 `dsh_lan_access.enabled=true` 后引擎打印 `http://192.168.31.43:43141/?token=***`；本地 WebView 仍加载 `http://127.0.0.1:34491/...`；从设备侧请求 `http://192.168.31.43:43141/` 返回 **HTTP 401**（转发器已通、Host 校验通过）；关闭开关后回退 `http://127.0.0.1:41913/...`。
+- 冒烟：`OK=16 / FAIL=0 / SKIP=1`（build-time apply-patches 6/6）。
+- 待主人实测：设置页「局域网访问」分节显示、官方「远程连接」页二维码卡片出现与配对；手机 WebView 的剪贴板/二维码在 127 源下保持原行为。
+
