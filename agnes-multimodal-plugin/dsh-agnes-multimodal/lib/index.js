@@ -275,45 +275,8 @@ function isTrustedAuthority(hostUrl, trustedHosts) {
 	});
 }
 
-/**
- * Decide whether one request may reach the plugin routes.
- *
- * DSH 0.2.1 删掉了 `webRuntime` 服务，信任围栏统一收进 `connection`：
- * `connection.requestRejection(req)` 返回 HTTP 状态码 = 拒绝，`undefined` = 放行。
- * 它同时查 Host 是 loopback + 会话 cookie，比原来那套只查 Host/Origin 的判据更严
- * （原来那套是 DNS-rebinding 防御，不是鉴权）。
- *
- * ⚠️ 取不到 `connection` 一律 **503（fail-closed）**，绝不降级：
- * cordis 的 `ctx.get(name)` 对尚未 ACTIVE 的提供者返回 undefined，而引擎启动期间
- * 本路由已经在收请求 —— 「服务缺失」是暂时不可用（刷新一下就好），
- * 「降级到只查 Host」是一直不安全。与 `dsh-android-market` 同款取舍。
- *
- * @param ctx - Cordis 上下文。
- * @param req - 请求。
- * @returns 拒绝时的 HTTP 状态码，放行时 `undefined`。
- */
-function agnesRejection(ctx, req) {
-	const connection = ctx.get?.("connection");
-	if (connection === undefined || typeof connection.requestRejection !== "function") {
-		if (!agnesGateWarned) {
-			agnesGateWarned = true;
-			ctx.logger?.warn?.(
-				"[dsh-agnes-multimodal] connection 服务尚未就绪，接口一律 503（fail-closed，不降级到只判 Host）",
-			);
-		}
-		return 503;
-	}
-	try {
-		return connection.requestRejection(req);
-	} catch (error) {
-		ctx.logger?.warn?.(
-			`[dsh-agnes-multimodal] connection.requestRejection 抛错，接口一律 503（fail-closed）: ${String(error?.message ?? error)}`,
-		);
-		return 503;
-	}
-}
-
-let agnesGateWarned = false;
+// 准入由 WebServer 路由默认 auth:'required' + Connection 的 webserver/authorize 完成。
+// 旧 connection.requestRejection() 已从 0.2.2-rc.2 起移除，插件内不再重复鉴权。
 
 
 // ── JSON body / response helpers ───────────────────────────────────────────
@@ -1085,11 +1048,7 @@ export function apply(ctx) {
 		kind: "prefix",
 		path: API_PREFIX,
 		handler: async (req, res) => {
-			const rejected = agnesRejection(ctx, req);
-			if (rejected !== undefined) {
-				writeJson(res, rejected, { ok: false, error: { code: "forbidden", message: "forbidden" } });
-				return;
-			}
+			// WebServer 路由默认 auth: required 已校验 Host/Origin 与页面 cookie。
 			try {
 				await handleApi(req, res);
 			} catch (error) {

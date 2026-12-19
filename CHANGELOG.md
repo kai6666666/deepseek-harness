@@ -1,4 +1,11 @@
 # 更新日志
+## [0.3.0-rc.4-2] — 2026-12-19（vc206：修复随包插件在 rc.4 下的路由 503）
+vc=206
+### 随包插件
+- 根因：`dsh-android-market` / `dsh-agnes-multimodal` 的宿主半路由仍调用已从 Connection 移除的 `connection.requestRejection()`，导致合法页面请求被 fail-closed 成 503（市场显示「读取市场目录失败：HTTP 503」，Agnes 显示「无法连接配置服务」）
+- 修复：移除插件内重复的旧准入调用，统一由 WebServer 路由默认 `auth: 'required'` + Connection 的 `webserver/authorize` 校验 Host/Origin/Cookie；保留 GET/HEAD 方法限制与 fail-closed 路由行为
+- 版本：market `1.0.3` / agnes `1.0.3`；app-pet 保持 `1.0.5`；重打随包 tgz + manifest
+- 回归：Agnes 多模态配置页正常加载内置免费号池（无「无法连接配置服务」）；市场目录正常显示 19 个插件（无 HTTP 503）
 ## [0.3.0-rc.4-1] — 2026-12-19（vc205：引擎升级到 dsh 0.3.0-rc.4）
 vc=205
 ### 引擎

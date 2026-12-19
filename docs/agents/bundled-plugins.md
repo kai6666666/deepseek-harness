@@ -8,8 +8,8 @@
 ```text
 app/src/main/assets/bundled-plugins/
   manifest.json
-  dsh-android-market-1.0.2.tgz
-  dsh-agnes-multimodal-1.0.2.tgz
+  dsh-android-market-1.0.3.tgz
+  dsh-agnes-multimodal-1.0.3.tgz
   dsh-app-pet-1.0.5.tgz
 ```
 
@@ -83,7 +83,7 @@ TMPDIR=/data/data/<pkg>/files/runtime/rootfs/tmp
 {
   "initialized": true,
   "installed": {
-    "dsh-android-market": { "version": "1.0.2", "bundled": true }
+    "dsh-android-market": { "version": "1.0.3", "bundled": true }
   },
   "removed": ["dsh-app-pet"]
 }

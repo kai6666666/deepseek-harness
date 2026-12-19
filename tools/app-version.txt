@@ -1,2 +1,2 @@
-versionName=0.3.0-rc.4-1
-versionCode=205
+versionName=0.3.0-rc.4-2
+versionCode=206
