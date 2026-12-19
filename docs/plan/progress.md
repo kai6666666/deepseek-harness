@@ -2743,3 +2743,4 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
 - 发布：`upgrade/v0.3.0-rc.4` ff 合并 `main`（50 commits）；tag `v0.3.0-rc.4-2` 指向 `3bc1d7b`；构建 run `50484432084` → 发布 run `50485781542`（artifact_name=dsh-system-release、prerelease=0、src_ref=main）；9 个资产（APK 215,045,262 B / sha256 `62acf90545ef71b8330a85ef0f69547d9ced6b4aacb216719276d22a4b8ea9c5`、plugins zip、runtime-chunks.json、manifest.json、rootfs 总+3 分片、SHA256SUMS.txt 8 行全量）；Release 已标 latest。
 - 删除：旧 prerelease `v0.3.0-rc.2-1` 及 tag `v0.3.0-rc.2-1` 已删。
 - 不变量：I22 补充 —— `tag == v` + versionName 时直接走 `publish-apk.yml`（prerelease=0 + dsh-system-release）。
+- 发布后改名（GitHub 页面）：tag `v0.3.0-rc.4-2` → `v0.3.0-rc.4`（指向 `c018f32`）；APK 资产 `dsh-android-0.3.0-rc.4-2-arm64.apk` → `dsh-android-0.3.0-rc.4-arm64.apk`（sha256 仍 `62acf905…`，215,045,262 B）；README 链接同步。改名后 Release 仅剩 APK 1 个资产（其余 8 个此前已不在）。

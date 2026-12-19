@@ -218,3 +218,4 @@ docs/plan/upgrade-0.3.0-rc.4-plan.zh.md（执行记录）
 - 发布：`publish-apk.yml`（run `50485781542`；`artifact_name=dsh-system-release`、`prerelease=0`、`src_ref=main`）← 构建 run `50484432084`（main push）；tag `v0.3.0-rc.4-2`（= v + versionName）指向 `3bc1d7b`。
 - 资产 9 个：APK `215,045,262 B` / sha256 `62acf90545ef71b8330a85ef0f69547d9ced6b4aacb216719276d22a4b8ea9c5`；`SHA256SUMS.txt` 8 行，逐行与 Release 资产 digest 一致；Release 已为 latest。
 - 删除：旧 prerelease `v0.3.0-rc.2-1`（vc201 测试版）及其 tag。
+- 发布后改名（GitHub 页面）：tag → `v0.3.0-rc.4`（=`c018f32`）；APK 资产 → `dsh-android-0.3.0-rc.4-arm64.apk`（sha256 不变）。
