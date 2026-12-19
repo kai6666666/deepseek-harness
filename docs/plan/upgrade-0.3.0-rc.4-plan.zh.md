@@ -35,6 +35,7 @@ git push origin pre-0.3.0-rc.4-rollback
 1. **npm 元数据/依赖预检**：确认 `@deepseek-ai/dsh@0.3.0-rc.4` 存在、deps=98、Node 要求不变；按 build-runtime 同款平台环境安装到临时目录（`/root/rt-rc4/opt/dsh`）：
 
 ```bash
+rm -rf /root/rt-rc4
 mkdir -p /root/rt-rc4/opt/dsh
 cd /root/rt-rc4/opt/dsh
 printf '{"name":"probe","private":true}\n' > package.json
@@ -46,6 +47,7 @@ npm install --omit=dev --ignore-scripts --no-audit --no-fund \
 
    - 记录包清单 diff：rc.2 389 → rc.4 预期仍389（9 个非 Android 可选包不应进入 arm64 树）；若出现 `dsh-cua-macos`/darwin/x64 包，检查 npm 过滤参数与 `verify.py`。
    - 确认新增包均不要求额外 apt 库 / 不触发 `prune` 遗漏；`dsh-cua-windows` 仍按 rc.2 既有 Linux 可选包处理。
+   - npm 源优先 `registry.npmjs.org`；若超时/限流，按 `build-runtime.sh` 的备选源重试，临时目录必须从空目录开始，不能复用半装的 `node_modules`。
 
 2. **补丁锚点预检（必须在未打补丁的 rc.4 副本上做）**：
 
@@ -106,6 +108,13 @@ python3 tools/check-apk-assets.py <app-system-debug.apk>
 
    - 预期 20/20 齐备；`assets/mobile-ui.zip` 版本符合预期（默认 `1.1.0-256`）。
 4. 冒烟（`_smoke-repo-rc4` 或当前 smoke 机制，`STRICT_BUILD_PATCHES=1` 构建机口径）：
+
+```bash
+rm -rf '/storage/emulated/0/MT2/apks/deepseek harness/_smoke-repo-rc4'
+cp -a /root/gh187 '/storage/emulated/0/MT2/apks/deepseek harness/_smoke-repo-rc4'
+REPO='/storage/emulated/0/MT2/apks/deepseek harness/_smoke-repo-rc4'   sh '/storage/emulated/0/MT2/apks/deepseek harness/_smoke/phase1-smoke-inner.sh'
+```
+
    - `dsh --version` = `0.3.0-rc.4`；`dsh plugin --profile web list` 无 `skipping` / `incompatible`；
    - `--dump-config`：含 `tool-registry-native` / `tool-registry-ptc` / `session-data-persisted`；无旧 `tool-executor` / `dsh-environment`；`ui-cua` 带非 darwin/win32 禁用表达式；`cua-runtime` 组在；
    - 补丁：`apply-patches --check` 6/6；`check-engine-patch-marks` 2/2；`pins.json` 6 个补丁均有 rc.4 段；
@@ -132,12 +141,20 @@ python3 tools/check-apk-assets.py <app-system-debug.apk>
    - 界面回归：手机设置页（`ui-user-questions`/`ui-approval`/`ui-tool` 改动的终端卡片与审批卡样式）无错位/白屏。
 5. 如果 mobile-ui CSS 桥接或终端卡片需要适配：改 `client.js`、三处版本同源 bump `1.1.0-257`，重跑 CI 与真机。
 
+6. 真机再跑一遍 smoke（含 `check-engine-patch-marks`）：在 proot 内执行同一份 `phase1-smoke-inner.sh`，确认补丁标记、manifest、plugin list 与 `dump-config` 在设备侧同样通过。
+
 **验收点**：以上条目全绿；任何 FAIL 回到对应阶段，不在真机上留半升级状态。
 
 ## 阶段 5：发版文档与 prerelease
 
 1. 更新 `CHANGELOG.md`（rc.4-1 正文）、`docs/changelog/0.3.0-rc.4-1.md`、`README.md`/`README.en.md`、`docs/agents/release-checklist.zh.md`、`docs/plan/progress.md`、本计划附录执行记录；工作区副本同步。
-2. 提交并推 `upgrade/v0.3.0-rc.4`；按 I22 用 GitHub API 建 prerelease `v0.3.0-rc.4-1`（不 `--clobber` 正式 tag），9 个资产：APK、`plugins-mobile-ui-<ver>.zip`、`runtime-chunks.json`、`manifest.json`、rootfs 总/分片、`SHA256SUMS.txt`；逐项核对大小与 digest。
+2. 提交并推 `upgrade/v0.3.0-rc.4`；先创建并推送发版 tag，再按 I22 用 GitHub API 建 prerelease `v0.3.0-rc.4-1`（不 `--clobber` 正式 tag），9 个资产：APK、`plugins-mobile-ui-<ver>.zip`、`runtime-chunks.json`、`manifest.json`、rootfs 总/分片、`SHA256SUMS.txt`；逐项核对大小与 digest。
+
+```bash
+git tag -a v0.3.0-rc.4-1 -m 'v0.3.0-rc.4-1'
+git push origin v0.3.0-rc.4-1
+```
+
    - 发布后跑 `sh tools/check-tag-source.sh v0.3.0-rc.4-1 refs/heads/upgrade/v0.3.0-rc.4`，确认 Release 的 Source code 指向发版提交。
 3. 记录回滚锚 `pre-0.3.0-rc.4-rollback`；真机未全部通过前不发正式版。
 
@@ -157,7 +174,9 @@ python3 tools/check-apk-assets.py <app-system-debug.apk>
 | Chat 工具收窄影响现有预设/手机 UI | 只对 chat preset 生效；验证 Standard/PTC 与 mobile-ui 预设选择器；必要时在文档/UI 提示 chat 仅 web 工具 |
 | 上游 `ui-approval`/`ui-user-questions`/`ui-tool` 改动触发 mobile-ui 样式/卡片兼容 | 阶段4专门检查终端卡片、审批/问答卡；必要时 bump mobile-ui `1.1.0-257` 并重跑 CI |
 | 升级覆盖 rootfs 导致 rustup/dev-env 状态或 LAN 开关异常 | 升级前记录 `env-state.json`、`shared_prefs`、rootfs 版本；升级后回归 rustup/LAN/诊断包/固定端口四项 vc203/204 修复 |
-| 发版资产/预发布打错 tag | 沿用 I22：手工 API 建 prerelease、先核对 tag 指向 commit `upgrade/v0.3.0-rc.4` 与资产 digest；不 `--clobber`；发布后跑 `tools/check-tag-source.sh v0.3.0-rc.4-1 refs/heads/upgrade/v0.3.0-rc.4` |
+| 发版资产/预发布打错 tag | 沿用 I22：先 `git tag -a v0.3.0-rc.4-1` 并推送，再手工 API 建 prerelease、先核对 tag 指向 commit `upgrade/v0.3.0-rc.4` 与资产 digest；不 `--clobber`；发布后跑 `tools/check-tag-source.sh v0.3.0-rc.4-1 refs/heads/upgrade/v0.3.0-rc.4` |
+| CI 自动发布步骤可能误发旧 tag | `apk.yml` 的自动发布 step 仍写死 `REL_TAG: v0.2.2-rc.5-debug`，且只在 main + `vars.PUBLISH_FROM_APK=true` 触发；升级在 `upgrade/v0.3.0-rc.4` 分支只取 artifact，正式 prerelease 仍手工 API，不依赖该 step |
+| `build-runtime.sh` 的 `*.md` 清理会删 rc.4 新增 `dsh-cua/assets/computer-use.md` | Android 因 `ui-cua` 平台禁用不会加载该技能；若 smoke/后续启用 CUA 需要它，在 prune 规则中为 `*/assets/*.md` 加保留例外并重跑 verify |
 
 ## 改动文件清单（执行时）
 
