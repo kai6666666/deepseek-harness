@@ -215,5 +215,6 @@ docs/plan/upgrade-0.3.0-rc.4-plan.zh.md（执行记录）
 ## 发布记录（2026-12-19）：v0.3.0-rc.4-2 正式版
 - 主人决定：远程连接计划暂停；本轮只做「发布 0.3.0-rc.4 正式版 + 删除测试版 + 合并分支」。
 - 合并：`main` fast-forward 到 `upgrade/v0.3.0-rc.4`（50 commits，无分叉）。
-- 发布：`publish-apk.yml`（`artifact_name=dsh-system-release`、`prerelease=0`、`src_ref=main`）→ tag `v0.3.0-rc.4-2`（= v + versionName）。
+- 发布：`publish-apk.yml`（run `50485781542`；`artifact_name=dsh-system-release`、`prerelease=0`、`src_ref=main`）← 构建 run `50484432084`（main push）；tag `v0.3.0-rc.4-2`（= v + versionName）指向 `3bc1d7b`。
+- 资产 9 个：APK `215,045,262 B` / sha256 `62acf90545ef71b8330a85ef0f69547d9ced6b4aacb216719276d22a4b8ea9c5`；`SHA256SUMS.txt` 8 行，逐行与 Release 资产 digest 一致；Release 已为 latest。
 - 删除：旧 prerelease `v0.3.0-rc.2-1`（vc201 测试版）及其 tag。

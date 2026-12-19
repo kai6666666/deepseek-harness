@@ -2740,6 +2740,6 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
 - 引擎：`tools/engine-version.txt` → 0.3.0-rc.4；6 个 runtime 补丁按 rc.4 复验（anchors 5/5、make-patches 6 WANT、apply 6/6、patch-marks 2/2）；`pins.json` 加 rc.4 段并保留旧段。
 - 版本：app `0.3.0-rc.4-1` / vc205 → `0.3.0-rc.4-2` / vc206；mobile-ui 1.1.0-256；随包插件 vc205 `1.0.2/1.0.2/1.0.5` → vc206 `1.0.3/1.0.3/1.0.5`（修 `connection.requestRejection` 已移除导致的 503）。
 - 真机：vc205 覆盖安装 rootfs 分片替换、无平台包泄漏、三插件 state 对齐、`web/cordis.patch.yml` 与 rescue 哈希不变、smoke OK=16/FAIL=0/SKIP=1；vc206 修后 Agnes 多模态配置页与市场目录正常（19 个插件）。
-- 发布：`upgrade/v0.3.0-rc.4` ff 合并 `main`（50 commits）；tag `v0.3.0-rc.4-2` 走 `publish-apk.yml`（artifact_name=dsh-system-release、prerelease=0、src_ref=main）；9 个资产（APK、plugins zip、runtime-chunks.json、manifest.json、rootfs 总+3 分片、SHA256SUMS.txt）。
+- 发布：`upgrade/v0.3.0-rc.4` ff 合并 `main`（50 commits）；tag `v0.3.0-rc.4-2` 指向 `3bc1d7b`；构建 run `50484432084` → 发布 run `50485781542`（artifact_name=dsh-system-release、prerelease=0、src_ref=main）；9 个资产（APK 215,045,262 B / sha256 `62acf90545ef71b8330a85ef0f69547d9ced6b4aacb216719276d22a4b8ea9c5`、plugins zip、runtime-chunks.json、manifest.json、rootfs 总+3 分片、SHA256SUMS.txt 8 行全量）；Release 已标 latest。
 - 删除：旧 prerelease `v0.3.0-rc.2-1` 及 tag `v0.3.0-rc.2-1` 已删。
 - 不变量：I22 补充 —— `tag == v` + versionName 时直接走 `publish-apk.yml`（prerelease=0 + dsh-system-release）。
