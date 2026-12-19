@@ -77,3 +77,4 @@ LAN 设备 → http://LAN_IP:F → Kotlin LanForwarder → 127.0.0.1:P
 ---
 ## 6. vc203 追加（2026-12-19）
 - 需求与实现见 `docs/plan/rc2-3-fixes.zh.md`；版本 `0.3.0-rc.2-3 / vc203`，mobile-ui `1.1.0-255`。
+- 真机验收与 rustup `/tmp` 修复记录见 `docs/plan/rc2-3-fixes.zh.md` 验收记录。

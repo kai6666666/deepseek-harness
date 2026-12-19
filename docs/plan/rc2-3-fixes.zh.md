@@ -33,3 +33,11 @@
 ## 验收
 - `node --check`（client.js/index.js/dsh-env.mjs）与 `sh tools/version.sh --check`。
 - CI 构建 system debug，安装 vc203，验证：关于页出现局域网访问卡；开发环境出现 rustup；启动后不产生新的 pending/export 诊断包；有 ADB 配对/Shizuku/root 时不出现固定端口失败警告。
+
+## 验收记录（2026-12-19，真机 vc203）
+- CI run `50451497433` success；artifact `dsh-system-debug`（17294987336），APK 215,153,402 B；`check-apk-assets.py` 20/20。
+- 安装 `0.3.0-rc.2-3 / vc203`（mobile-ui 1.1.0-255）覆盖成功。
+- ② 关于页：设置返回横滑后仅保留「开发环境 / 运行日志与诊断 / 关于」三个插件页签；「关于」主页项目卡下方出现「局域网访问」卡片，显示 IP 与开关，无独立 order 24 分节；测试后开关已恢复关闭。
+- ③ rustup：开发环境 Rust 组显示 `rustup 工具链` 可勾选（不再 unsupported）；真机安装成功，`rustup 1.29.4`，状态 `2/2`；首次发现 `/usr/tmp` 不存在（curl 23），修复为 `/tmp/rustup-init.sh` 后重跑成功，`env-state.json` 记录 `.rustup`/`.cargo` 两目录；卸载沿原勾选流程。
+- ⑤ 诊断包：启动后 `files/logs/pending/`、`export/` 均为空且无 `Upload/补传` 日志；点击「上传给开发者」现场生成 `diagnostic-...zip` 到 `export/`，设备当前网络连不上上传端点，toast 提示失败并保留本地，`pending/` 仍为空；随后冷启动，export 文件原样保留、无自动重试；运行日志页头不再显示「待上传」。
+- ⑥ 固定端口：本机 Shizuku `manager=true binder=true granted=true`；启动日志出现 `特权通道自愈：已有可用特权通道（shizuku），跳过固定端口探测`，启动/重启后无新的 `固定端口未就绪` / `第 N 次未发现` / `守护第 N 次` 记录（旧记录停在修复前 13:41）。
