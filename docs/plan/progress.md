@@ -2757,3 +2757,17 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
 - CI 修复：`apk.yml` 的 `REL_TAG` 不再写死 `v0.2.2-rc.5-debug` → 发布 step 内 `REL_TAG="v${V_NAME}-debug"`。
 - 工作区清理（2026-12-19）：删 `.dl150` 旧构建（rc1 / rc2 / rc203–rc206、rc205-part、Dec5–7 临时脚本）与 `_smoke-repo-rc1/rc2/rc4`，约释放 3.1 GB；保留 `.dl150/rc207`（当前 debug APK）、参考源码、`_archive`、`.backup`。
 - 文档：`docs/PLAN.md` 基线更新；`docs/agents/release-checklist.zh.md` 补 0.3.0-rc.4 口径；新建 `docs/plan/README.md` 索引；工作区 `_upgrade-plan-0.3.0-rc.4.md` 重新同步。
+
+## §4.56 v0.3.0-rc.4-7 / vc212：六项移动端 UI 修复（mobile-ui 1.1.0-261）
+- ① 会话视图头部按钮对齐「标题行」：新增 mpSyncHeaderBtnAlign() 量 crumbs 中心 − titleRow 中心 → --mp-hdr-btn-dy；CSS translateY 到 headerUtilities / headerCorner / .mp-nav-btn.mp-in-header。
+- ② 会话面板目录 ⋯ 菜单：open-in-app.directory 的 reveal 项 →「用手机应用打开」，run 走本地桥 openLocalFile（stat 取绝对路径）；文件菜单不动。
+- ③ 右侧栏「时间线」标题左对齐（.timeline-panel-header flex-start + text-align:left）。
+- ④ dshmarket「任务」浮层窄栏竖条 → 移动端 width:min(460px, calc(100vw - 20px))。
+- ⑤ 开发环境绿字「版本号 · X MB」：sizeOf() 无 state 兜底（apt Installed-Size + sizeDirs + probe 文件 stat）；pnpm → /usr/local/lib/node_modules/pnpm、python.core → /usr/lib/python3.12；去掉「未纳管」。
+- ⑥ 个性化推荐 ⓘ：@media(pointer:coarse) 的 [role=tooltip] 全隐藏 → [data-pinned] 开例外。
+- 版本：app 0.3.0-rc.4-7 / vc212；mobile-ui 1.1.0-261（三处同源）；CHANGELOG + docs/changelog/0.3.0-rc.4-7.md；PLAN 基线更新。
+- ③b：全局 header 的 padding-left:52px 误命中 .timeline-panel-header（实测 pl=52px, jc=flex-start）→ 加 html[data-mobile] .dsh-timeline > .timeline-panel-header{padding-left:0!important}。
+- ④b（vc211）：mpFlattenRails 给市场页所有正子 DIV 塞 max-width:100% !important（含 opPanel）→ opPanel 被压回 59px；跳过 class 含 _opPanel 的子项，并加 __mpOpPanelFix inline（width/max-width important）兑底。
+- ①b（vc212）：左抽屉 logoRow（deepseek HARNESS + ◫）对齐右上右栏按钮高度：实测 toggle cy=36 / rb cy=24（差12）→ mpSyncDrawerHeaderAlign → --mp-drawer-dy → logoRow translateY。
+- ②b（vc212）：任务浮层一律 position:fixed; left/right:10px（视口宽）——锚点在第1排时 left:0 会往右长出屏幕。
+- ③b（vc212）：normalizeVersion 补 python.pip/uv、rust.apt/rustup、ssh.sshpass/sshd；python.link 改跑 probe；python.venv probe 改打印版本号。

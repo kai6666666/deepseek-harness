@@ -1,3 +1,25 @@
+## [0.3.0-rc.4-10] — 2026-12-20（vc215：滑动手势修正 —— 去双动画 / 遮罩透明 / 无右栏页面左滑不劫持）
+vc=215
+### 移动端 UI（mobile-ui 1.1.0-260）
+- ① 会话视图头部按钮（汉堡 / headerUtilities / headerCorner）垂直中心对齐「标题那一行」：新增 mpSyncHeaderBtnAlign() 实测 crumbs 中心 − titleRow 中心 → 写 --mp-hdr-btn-dy，CSS translateY 同步
+- ② 会话面板「环境」目录的 ⋯ 菜单：上游 open-in-app.directory 的 reveal 项（在文件夹显示）→「用手机应用打开」，run 接本地桥 openLocalFile（绝对路径）；只改目录那处，文件菜单的④不动
+- ③ 右侧栏「时间线」插件标题左对齐（.timeline-panel-header justify-content:flex-start + text-align:left）；
+  ③b 补：全局 header 规则（html[data-mobile] header[class*="header"]{padding-left:52px}）误命中时间线标题 → 更高特异度在 .dsh-timeline 里归零
+- ④ dshmarket「任务」浮层在窄栏被 max-width:100%（以锚点按钮为基准）压成竖窄条 → 移动端按视口宽铺开：width:min(460px,calc(100vw - 20px))；
+  ④b：追到真凶——mpFlattenRails 给市场页所有正子 DIV 塞 inline max-width:100% !important（含 opPanel）→ 跳过 class 含 _opPanel；并加 __mpOpPanelFix inline（width/max-width important）兑底
+- ⑤ 开发环境绿字改为「版本号 · X MB」：dsh-env.mjs sizeOf() 没 state 时也兜底（apt Installed-Size / sizeDirs du 缓存 / 探测二进制 stat）；pnpm → /usr/local/lib/node_modules/pnpm、python.core → /usr/lib/python3.12；client 绿字不再显示「未纳管」
+- ⑥ 设置-通用设置-个性化推荐的 ⓘ：mobile-ui 的 @media(pointer:coarse) 把 [role=tooltip] 全隐藏 → 给 [data-pinned] 开例外（openOnClick 的 tooltip 重新可见）
+- ①b（vc212）：左抽屉头部 logoRow（deepseek HARNESS + ◫）对齐右上「右侧栏按钮」高度（实测差 12 CSS px）：mpSyncDrawerHeaderAlign() → --mp-drawer-dy → logoRow translateY
+- ①c（vc213）：插件页 SegmentedTabs 被旧别名 wSkVaW_tabs 的官方 .tabs{display:flex} 劫成 flex → 强制 [data-mobile] [class*="pageTabList"]{display:grid}; 四个 tab 恢复等分
+- ②b（vc213）：左右滑手势（照 dsh-Go DrawerDragRecognizer）——右滑开左抽屉、左滑开右侧栏、跟手 + 松手 0.5/速度判；slop 8/18
+- ③b（vc213）：--mp-drawer-dy 改套整列 [class*="hHd-Xa_root"]（补偿 cur 防振荡）
+- ④b（vc213）：底部统计药丸 inline font-size 对齐「3%」ContextMeter 的 computed font-size
+- ②b（vc212）：任务浮层一律 fixed 铺满视口宽（left/right:10px；锚点在第 1 排时 left:0 会往右长出屏幕）
+- ③b（vc212）：normalizeVersion 补 python.pip/uv、rust.apt/rustup、ssh.sshpass/sshd；python.link 改跑 probe 拿版本；python.venv probe 改打印版本号；不再落 60 字截断
+### 版本
+- app `0.3.0-rc.4-10` / vc215；mobile-ui `1.1.0-264`（三处同源）
+---
+
 # 更新日志
 ## [0.3.0-rc.4] — 2026-12-19（vc207：修复随包插件在 rc.4 下的路由 503）
 vc=207

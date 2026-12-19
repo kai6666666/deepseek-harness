@@ -1,8 +1,8 @@
 # DSH Android 总计划（备查）
 
-> 版本基线：引擎 `@deepseek-ai/dsh 0.3.0-rc.4`（PRoot 单运行时）· App `0.3.0-rc.4`（versionCode 207）· 当前发布 `v0.3.0-rc.4`
+> 版本基线：引擎 `@deepseek-ai/dsh 0.3.0-rc.4`（PRoot 单运行时）· App `0.3.0-rc.4-7`（versionCode 212）· 上一正式版 `v0.3.0-rc.4`
 > 本文是**唯一索引**：任何“我们打算做什么 / 做到哪了 / 怎么验 / 怎么退”都从这里查。
-> 最后更新：2026-12-19
+> 最后更新：2026-12-20
 > ⚠️ 注（2026-12-19）：架构结论以 `docs/plan/c-plan-and-dshgo-borrow.md`（单运行时 PRoot）为准，本文第 0 节的「双轨」是 2026-11 的旧结论；引擎升级流水见 `docs/plan/upgrade-*.zh.md`，进度表见 `docs/plan/progress.md`，文档索引见 `docs/plan/README.md`。
 
 ---

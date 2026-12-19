@@ -1170,6 +1170,13 @@ window.__ModuleLoader__.load({
     display: none !important;
   }
 }
+/* 2026-12-19 vc208：被 pin 住的 tooltip（openOnClick：设置-通用设置-个性化推荐的 ⓘ 等）要能显示。
+   普通 hover 气泡照旧隐藏（上面那条）。 */
+@media (pointer: coarse) {
+  [role="tooltip"][data-pinned] {
+    display: block !important;
+  }
+}
 
 /* 9b. 移动端侧边栏会话/工作区行的 ⋮ 菜单按钮常显：
    官方样式仅 hover 或 menuOpen 时显示 rowActions，桌面靠鼠标悬停，
@@ -1471,6 +1478,48 @@ window.__ModuleLoader__.load({
 .mp-stats-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:2px 0;}
 .mp-stats-k{color:var(--dsw-alias-label-secondary,CanvasText);}
 .mp-stats-v{margin:0;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-primary,CanvasText);}
+
+
+/* ══ 2026-12-19 vc208：①头部按钮对齐标题行 ·③时间线标题左对齐 ·④ dshmarket 任务框横向 ══ */
+/* ① 会话视图头部两侧按钮（headerUtilities / headerCorner / 汉堡）垂直中心对齐「标题那一行」。
+   dy 由 mpSyncHeaderBtnAlign() 实测写入（= crumbs 中心 − titleRow 中心，通常为负）。 */
+[data-mobile] header[data-window-drag] [class*="headerUtilities"],
+[data-mobile] header[data-window-drag] [class*="headerCorner"] {
+  transform: translateY(var(--mp-hdr-btn-dy, 0px)) !important;
+}
+[data-mobile] .mp-nav-btn.mp-in-header {
+  transform: translateY(calc(-50% + var(--mp-hdr-btn-dy, 0px))) !important;
+}
+/* ①b 2026-12-20 vc213：左抽屉**整列内容**上移（--mp-drawer-dy）→ 标题+左侧栏按钮对齐右上「右侧栏按钮」。 */
+[data-mobile] [class*=sidebarCol] [class*="hHd-Xa_root"] {
+  transform: translateY(var(--mp-drawer-dy, 0px)) !important;
+}
+/* ①c vc213：插件页的 SegmentedTabs 被旧别名 wSkVaW_tabs 的官方 .tabs{display:flex} 劫成 flex（本该 grid 等分）→ 强制 grid。 */
+[data-mobile] [class*="pageTabList"] {
+  display: grid !important;
+}
+/* ③ 右侧栏「时间线」插件标题左对齐（官方 .timeline-panel-header 在窄栏里偏中）。 */
+[data-mobile] .timeline-panel-header {
+  justify-content: flex-start !important;
+  text-align: left !important;
+}
+[data-mobile] .timeline-panel-header > span {
+  margin-right: auto !important;
+  text-align: left !important;
+}
+/* ③b：全局 header 规则（html[data-mobile] header[class*="header"]{padding-left:52px}）
+   把 .timeline-panel-header 也命中了（实测 computed padding-left:52px）→ 标题偏右 52px。
+   这里用更高特异度把它在时间线面板里归零。 */
+html[data-mobile] .dsh-timeline > .timeline-panel-header {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+/* ④ dshmarket「任务」浮层：窄栏里 width:460px/max-width:100% 的百分比以锚点按钮为基准 →
+   被压成 ~70px 的竖窄条。移动端直接按视口宽度铺开，回到横向框。 */
+[data-mobile] [class*="_opPanel"] {
+  width: min(460px, calc(100vw - 20px)) !important;
+  max-width: calc(100vw - 20px) !important;
+}
 `;
 
 		function injectStyles() {
@@ -2751,6 +2800,8 @@ function closeDrawerAfterClick() {
 		const mpFlattenRails = container => {
 			for (const child of Array.from(container.children || [])) {
 				if (child.tagName !== "DIV") continue;
+				/* vc211: dshmarket opPanel is an absolute overlay, not a rail -> no max-width:100%. Width comes from mobile-ui CSS + inline (__mpOpPanelFix). */
+				if (String(child.className || "").indexOf("_opPanel") >= 0) continue;
 				const declarations = { "max-width": "100%", "min-width": "0px", "box-sizing": "border-box" };
 				const position = getComputedStyle(child).position;
 				if (position === "sticky" || position === "fixed" || mpMarketInline.get(child)?.has("position")) {
@@ -4172,6 +4223,53 @@ mpWantedOpen = true;
 				if (hh > 0) root.style.setProperty("--mp-pagebar-top", Math.round(hh + 2) + "px");
 			}
 
+			/* ══ 2026-12-19 vc208：① 头部按钮对齐「标题那一行」════════════════════
+			   titleCluster 是两列（crumbs 标题行 + headerActions 徽章行），titleRow 的
+			   align-items:center 把两侧按钮（headerUtilities / headerCorner）居中在**整个两行块**
+			   的中线上 —— 比标题那一行的中心低约半行。需求：按钮垂直中心 = 标题行的中心。
+			   这里量「crumbs 中心 − titleRow 中心」写进 --mp-hdr-btn-dy，CSS 用
+			   translateY(var(--mp-hdr-btn-dy)) 把两边按钮一起挪齐（汉堡的 -50% 叠在计算里）。
+			   只读几何，不改 DOM 结构；桌面端（无 data-mobile）清掉变量，官方布局零影响。 */
+			function mpSyncHeaderBtnAlign() {
+				const root = document.documentElement;
+				if (!root.hasAttribute("data-mobile")) {
+					if (root.style.getPropertyValue("--mp-hdr-btn-dy")) root.style.removeProperty("--mp-hdr-btn-dy");
+					return;
+				}
+				const header = document.querySelector("header[data-window-drag]");
+				const row = header && header.querySelector("[data-slot='conversation.session.header'] > div:first-child");
+				const cluster = row && row.querySelector(".wSkVaW_titleCluster");
+				const crumbs = cluster && cluster.querySelector(".wSkVaW_crumbs");
+				if (!row || !crumbs) return;
+				const rb = row.getBoundingClientRect();
+				const cb = crumbs.getBoundingClientRect();
+				if (rb.height < 1 || cb.height < 1) return;
+				const dy = Math.round(((cb.top + cb.height / 2) - (rb.top + rb.height / 2)) * 100) / 100;
+				const next = dy + "px";
+				if (root.style.getPropertyValue("--mp-hdr-btn-dy") !== next) root.style.setProperty("--mp-hdr-btn-dy", next);
+			}
+			/* ══ 2026-12-20 vc212：①b 左抽屉头部对齐「右侧栏按钮」高度 ═════════════════════
+			   左抽屉（[class*=sidebarCol]）的 logoRow（deepseek HARNESS + ◫ 收起按钮）自带一套
+			   padding —— 实测中心 36 CSS px，而右上「右侧栏按钮」中心 24 CSS px（差 12）。
+			   这里量「右栏按钮中心 − logoRow 中心」写进 --mp-drawer-dy，CSS 把 logoRow 整行挪齐。
+			   只挂 [data-mobile]；桌面端清掉变量。 */
+			function mpSyncDrawerHeaderAlign() {
+				const root = document.documentElement;
+				if (!root.hasAttribute("data-mobile")) {
+					if (root.style.getPropertyValue("--mp-drawer-dy")) root.style.removeProperty("--mp-drawer-dy");
+					return;
+				}
+				const logo = document.querySelector('[class*=sidebarCol] [class*="logoRow"]');
+				const rb = document.querySelector('button[aria-label*="右侧边栏"]');
+				if (!logo || !rb) return;
+				const lr = logo.getBoundingClientRect();
+				const rr = rb.getBoundingClientRect();
+				if (lr.height < 1 || rr.height < 1) return;
+				const cur = parseFloat(root.style.getPropertyValue("--mp-drawer-dy")) || 0;
+				const dy = Math.round(((rr.top + rr.height / 2) - (lr.top + lr.height / 2) + cur) * 100) / 100;
+				const next = dy + "px";
+				if (root.style.getPropertyValue("--mp-drawer-dy") !== next) root.style.setProperty("--mp-drawer-dy", next);
+			}
 			// 修复 59：把 mpSyncHeaderCenter 合并到下一帧执行。
 			// MutationObserver 在 body 上以 subtree:true 观察，触发极频繁
 			// （每次消息流更新都会来一发）→ 同一帧内最多测一次，避免手机上
@@ -4188,6 +4286,8 @@ mpWantedOpen = true;
 					mpCenterRaf = 0;
 					// 修复 61：高度自校准与居中留白共用这一帧（共用节流，不额外增加重排次数）
 					try { mpSyncHeaderHeight(); } catch (e) { /* 静默：纯外观，绝不影响功能 */ }
+					try { mpSyncHeaderBtnAlign(); } catch (e) { /* 静默：纯外观，绝不影响功能 */ }
+					try { mpSyncDrawerHeaderAlign(); } catch (e) { /* 静默：纯外观，绝不影响功能 */ }
 					try { mpSyncHeaderCenter(); } catch (e) { /* 静默：纯外观，绝不影响功能 */ }
 					// 修复 66：与上面两件事共用同一帧（零额外重排）
 					try { mpSyncFloatNavGap(); } catch (e) { /* 静默：纯外观，绝不影响功能 */ }
@@ -11531,6 +11631,8 @@ if (d && d.ok && d.size && typeof d.size.totalMb === "number") {
 const apply = (s) => (s && s.status ? { ...s, status: { ...s.status, totalMb: d.size.totalMb, freeMb: d.size.freeMb ?? s.status.freeMb } } : s);
 setState(apply);
 if (mpDevSnapshot) mpDevSnapshot = apply(mpDevSnapshot);
+/* 2026-12-19：size 量完（含未纳管项的 sizeDirs）→ 再拉一次 status，让每个条目的 sizeMb 回来 */
+try { if (typeof load === "function") load(); } catch (e) { /* 静默 */ }
 }
 } catch (e) { /* size 失败不清空状态，保留当前显示 */ }
 finally { if (to) clearTimeout(to); }
@@ -11679,7 +11781,7 @@ React.useEffect(() => { load(); if (mpDevSnapshot && mpDevSnapshot.status && mpD
 		React.createElement("span", {
 			style: it.installed ? MP_DEV_S.ok : MP_DEV_S.ver,
 		}, it.installed
-			? (it.version || "") + (it.sizeMb ? " · " + it.sizeMb + " MB" : (it.tracked ? "" : " · " + t("untracked")))
+			? (it.version || "") + (typeof it.sizeMb === "number" ? " · " + it.sizeMb + " MB" : "")
 			: "~" + it.estMb + " MB"),
 	);
 
@@ -12251,6 +12353,53 @@ function patchAction(item, key) {
 	};
 }
 
+/* ══ 2026-12-19 vc208：② 会话面板「环境」目录的 ⋯ 菜单 ——「在文件夹显示」→「用手机应用打开」
+   上游 open-in-app.directory 的 reveal 项（中文 label=在文件夹显示，桌面语义，手机上是灰的）。
+   在 resolve 出口把它换成「用手机应用打开」，run 接到本地桥 openLocalFile（绝对路径）。
+   其余项（复制文件夹路径）原样不动；没有桥就只改文案，保持上游的 disabled。 */
+function mpDirectoryMenuPatch(list, tv) {
+	if (!Array.isArray(list)) return list;
+	const b = window.DSHAndroid;
+	const canOpen = !!(b && typeof b.openLocalFile === "function");
+	return list.map(function (it) {
+		if (!it) return it;
+		const key = String(it.id || "").split("/").pop();
+		if (key !== "reveal") return it;
+		const copy = Object.assign({}, it);
+		copy.label = "用手机应用打开";
+		delete copy.failureLabel;
+		if (!canOpen) return copy;
+		copy.disabled = false;
+		copy.run = function () {
+			mpDirAbsPath(tv, function (abs) {
+				try {
+					const ok = b.openLocalFile(abs || (tv && tv.path) || "");
+					if (!ok) mpFm3Notify("没有可打开该文件夹的应用");
+				} catch (e) { mpFm3Notify("打开失败：" + (e && (e.message || e))); }
+			});
+		};
+		return copy;
+	});
+}
+/* 目录 target 的绝对路径：走 remote.workspaceFiles.stat（与文件菜单同一个办法），失败退回原 path。 */
+function mpDirAbsPath(tv, cb) {
+	try {
+		let wf = null;
+		try {
+			const svc = mpFm3Ctx && typeof mpFm3Ctx.get === "function" ? mpFm3Ctx.get("remote") : null;
+			wf = svc && svc.workspaceFiles ? svc.workspaceFiles : null;
+			if (!wf && mpFm3Ctx && mpFm3Ctx.remote) wf = mpFm3Ctx.remote.workspaceFiles || null;
+		} catch (e) { wf = null; }
+		if (wf && typeof wf.stat === "function" && tv && tv.sessionId && tv.path) {
+			Promise.resolve(wf.stat(tv.sessionId, tv.path)).then(function (r) {
+				const ap = r && r.ok && r.value ? r.value.absolutePath : null;
+				cb(ap || tv.path);
+			}).catch(function () { cb(tv.path); });
+			return;
+		}
+	} catch (e) { /* 静默 */ }
+	cb(tv && tv.path);
+}
 function mpFileMenuMergeV3(ctx) {
 	const diag = (m) => { try { window.DSHAndroid && window.DSHAndroid.pageDiag("[R1v3] " + m); } catch (e) {} };
 	const reg = ctx && ctx.contextMenus;
@@ -12303,6 +12452,21 @@ function mpFileMenuMergeV3(ctx) {
 		});
 	};
 	const wrapInput = (input) => {
+		/* ② 目录菜单：上游 open-in-app.directory 的 reveal 项改名「用手机应用打开」并接本地桥。 */
+		if (input && input.target === "directory" && input.id === "open-in-app.directory") {
+			if (input.__mpDirMenuWrapped) return input;
+			input.__mpDirMenuWrapped = 1;
+			const origDir = input.resolve;
+			input.resolve = function (tv, signal) {
+				const patch = (list) => { try { return mpDirectoryMenuPatch(list, tv); } catch (e) { return list; } };
+				try {
+					const r = origDir.call(input, tv, signal);
+					if (r && typeof r.then === "function") return r.then(patch).catch(function () { return []; });
+					return patch(r);
+				} catch (e) { return []; }
+			};
+			return input;
+		}
 		if (!input || input.target !== "file") return input;
 		if (input.id !== "open-in-app.file" && input.id !== "file-actions.file") return input;
 		if (input.__mpFm3) return input;
@@ -12375,6 +12539,23 @@ function mpFileMenuMergeV3(ctx) {
 	/* C) 已注册的 provider 补漏：registeredKinds 里出现 file 说明上游至少注册过，
 	      但 input 已不可达 —— 交给 B 的 resolve hook 兜底（每一次打开菜单都会纠正）。 */
 	try {
+		/* ② 若 open-in-app.directory 已先注册（在 providers 里）→ 直接包它的 resolve。 */
+		try {
+			const wrapDirProvider = (p) => {
+				if (!p || p.__mpDirMenuWrapped || p.kind !== "directory" || p.id !== "open-in-app.directory") return;
+				if (typeof p.resolve !== "function") return;
+				p.__mpDirMenuWrapped = 1;
+				const origP = p.resolve;
+				p.resolve = function (tv, signal) {
+					try {
+						const r = origP.call(p, tv, signal);
+						if (r && typeof r.then === "function") return r.then(function (v) { try { return mpDirectoryMenuPatch(v, tv); } catch (e) { return v; } }).catch(function () { return []; });
+						return mpDirectoryMenuPatch(r, tv);
+					} catch (e) { return []; }
+				};
+			};
+			if (reg.providers && typeof reg.providers.forEach === "function") reg.providers.forEach(wrapDirProvider);
+		} catch (e) { /* 静默 */ }
 		const kinds = reg.registeredKinds;
 		const snap = kinds && typeof kinds.getSnapshot === "function" ? kinds.getSnapshot() : null;
 		diag("kinds=" + (snap ? snap.join(",") : String(kinds)));
@@ -13248,4 +13429,192 @@ setInterval(function () { sweep(document); }, 3000);
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
 else start();
+})();
+
+/* ══ 2026-12-19 vc210：④ dshmarket 任务浮层横向化（inline 兑底）════════════════════
+   实测：我們的 CSS 规则已进 document.styleSheets、el.matches('[data-mobile] [class*="_opPanel"]') === true，
+   但 getComputedStyle(el).width 仍是 58.6px、max-width 仍是 100%（被环境里另一条规则压住）。
+   → 直接给元素写 inline style（important）：inline !important 压一切。800ms 轮询一次；
+     React 每次重开面板会重建元素，新元素也会被重新修好。 */
+(function () {
+if (typeof window === "undefined" || window.__mpOpPanelFix) return;
+window.__mpOpPanelFix = 1;
+setInterval(function () {
+try {
+if (!document.documentElement.hasAttribute("data-mobile")) return;
+var el = document.querySelector('[class*="_opPanel"]');
+if (!el || el.__mpOpFixed) return;
+el.__mpOpFixed = 1;
+/* 2026-12-20 vc212（D2 一律铺满）—— 锚点在第 1 排（右端）时 left:0 会从按钮左缘往右长出屏幕；
+   与锚点在哪一排无关: position:fixed + left/right:10px 永远视口宽。top 记下它原本的位置。 */
+var r0 = el.getBoundingClientRect();
+el.style.setProperty("position", "fixed", "important");
+el.style.setProperty("left", "10px", "important");
+el.style.setProperty("right", "10px", "important");
+el.style.setProperty("width", "auto", "important");
+el.style.setProperty("max-width", "none", "important");
+el.style.setProperty("top", Math.round(r0.top) + "px", "important");
+el.style.setProperty("max-height", "60vh", "important");
+} catch (e) { /* 静默 */ }
+}, 800);
+})();
+
+
+/* ══ 2026-12-20 vc214：②左右滑手势 v2（dsh-Go DrawerDragRecognizer 口径） ══════════════
+   · 进度用「增量」p += Δx / w —— 线性跟手，拉 1/3 就 1/3（vc213 累加式写错，才会一滑就满）
+   · 拖动期间不 click 官方按钮 / 不加官方 class；松手才落定
+   · 左抽屉落定走 __mpSetDrawerVisual(open)（官方 state / 几何 / 遮罩一起同步）
+   · 右栏：closed 态用 mp-rside-drag 预览类 + translateX((1-p)100%) 跟手；落定走 ctx.sidebarRight */
+(function () {
+	if (typeof window === "undefined" || window.__mpSwipeGesture) return;
+	window.__mpSwipeGesture = 1;
+	var SLOP = 8, VSLOP = 18, FLING = 350, TRAVEL = 340; /* FLING: px/s */
+	try {
+		if (!document.getElementById("mp-swipe-css")) {
+			var css = document.createElement("style");
+			css.id = "mp-swipe-css";
+			css.textContent = '[data-mobile] [data-sidebar-right-panel].mp-rside-drag{visibility:visible!important;pointer-events:auto!important;z-index:60!important}'
+				+ '[data-mobile] [data-sidebar-right-panel].mp-rside-drag [data-dockkit-host="dock"],'
+				+ '[data-mobile] [data-sidebar-right-panel].mp-rside-drag [data-dockkit-empty],'
+				+ '[data-mobile] [data-sidebar-right-panel].mp-rside-drag [data-dockkit-divider]{transform:none!important;visibility:visible!important;transition:none!important}'+ '[data-mobile] .mp-drawer-scrim,[data-mobile] .mp-drawer-scrim.mp-scrim-open{background:transparent!important;box-shadow:none!important}';
+			document.head.appendChild(css);
+		}
+	} catch (e) { /* 静默 */ }
+	function qCol() { return document.querySelector("[class*=pI_x6G_frame] > [class*=sidebarCol]") || document.querySelector("[class*=sidebarCol]"); }
+	function leftIsOpen() { var c = qCol(); return !!(c && c.classList.contains("mp-drawer-open")); }
+	function rPanel() { return document.querySelector("[data-sidebar-right-panel]"); }
+	function rightIsOpen() { var p = rPanel(); return !!(p && p.hasAttribute("data-sidebar-right-open")); }
+	function sr() { try { var c = window.__mpCtx; return c && typeof c.get === "function" ? c.get("sidebarRight") : null; } catch (e) { return null; } }
+	function rightCommit(open) {
+		try {
+			var s = sr();
+			if (s && typeof s.isExpanded === "function" && typeof s.toggleExpanded === "function") {
+				if (!!s.isExpanded() !== !!open) s.toggleExpanded();
+				return;
+			}
+		} catch (e) { /* fall through */ }
+		var list = document.querySelectorAll('button[aria-label*="右侧边栏"]');
+		for (var i = 0; i < list.length; i++) {
+			var t = list[i].getAttribute("aria-label") || "";
+			if (open ? t.indexOf("打开") >= 0 : t.indexOf("收起") >= 0) { list[i].click(); return; }
+		}
+		if (list.length) list[0].click();
+	}
+	var leftTimer = 0, rightTimer = 0;
+	function applyLeft(p) {
+		var c = qCol(); if (!c) return;
+		c.style.setProperty("transition", "none", "important");
+		c.style.setProperty("visibility", "visible", "important");
+		c.style.setProperty("opacity", "1", "important");
+		c.style.setProperty("pointer-events", "auto", "important");
+		c.style.setProperty("left", Math.round(-TRAVEL + TRAVEL * p) + "px", "important");
+	}
+	function endLeft(open) {
+		var c = qCol(); if (!c) return;
+		c.style.setProperty("transition", "left .22s cubic-bezier(.2,.8,.2,1)", "important");
+		c.style.setProperty("left", open ? "0px" : (-TRAVEL) + "px", "important");
+		clearTimeout(leftTimer);
+		leftTimer = setTimeout(function () {
+			try {
+				if (typeof window.__mpSetDrawerVisual === "function") window.__mpSetDrawerVisual(!!open);
+				else c.classList.toggle("mp-drawer-open", !!open);
+			} catch (e) { /* 静默 */ }
+			/* vc215：不 removeProperty —— __mpSetDrawerVisual 已把 left/transition/visibility/opacity/pointer-events 写成同值；先清会跳回默认再被拉回 → 第二次动画。 */
+		}, 240);
+	}
+	function applyRight(p) {
+		var el = rPanel(); if (!el) return;
+		el.classList.add("mp-rside-drag");
+		el.style.setProperty("transition", "none", "important");
+		el.style.setProperty("transform", "translateX(" + Math.round((1 - p) * 100) + "%)", "important");
+	}
+	function endRight(open) {
+		var el = rPanel();
+		if (el) {
+			el.style.setProperty("transition", "transform .22s cubic-bezier(.2,.8,.2,1)", "important");
+			el.style.setProperty("transform", "translateX(" + (open ? 0 : 100) + "%)", "important");
+		}
+		clearTimeout(rightTimer);
+		rightTimer = setTimeout(function () {
+			rightCommit(open);
+			if (el) {
+				el.classList.remove("mp-rside-drag");
+				["transition", "transform"].forEach(function (k) { el.style.removeProperty(k); });
+			}
+		}, 240);
+	}
+	var st = null;
+	document.addEventListener("pointerdown", function (e) {
+		if (e.pointerType !== "touch" || !document.documentElement.hasAttribute("data-mobile")) return;
+		st = { x0: e.clientX, y0: e.clientY, lastX: e.clientX, t0: Date.now(), decided: false, abort: false, mode: null, p: 0 };
+	}, true);
+	document.addEventListener("pointermove", function (e) {
+		if (!st || st.abort) return;
+		var dx = e.clientX - st.x0, dy = e.clientY - st.y0;
+		if (!st.decided) {
+			if (Math.abs(dy) > VSLOP && Math.abs(dy) > Math.abs(dx)) { st.abort = true; return; }
+			if (Math.abs(dx) < SLOP || Math.abs(dx) <= Math.abs(dy)) return;
+			st.decided = true;
+			st.lastX = e.clientX;
+			if (leftIsOpen()) { st.mode = "left"; st.p = 1; }
+			else if (rightIsOpen()) { st.mode = "right"; st.p = 1; }
+			else if (dx > 0) { st.mode = "left"; st.p = 0; }
+			else {
+				if (!document.querySelector('button[aria-label*="右侧边栏"]')) { st.abort = true; return; }
+				st.mode = "right"; st.p = 0;
+			}
+		}
+		var w = st.mode === "left" ? TRAVEL : (document.documentElement.clientWidth || 390);
+		var step = st.mode === "left" ? (e.clientX - st.lastX) : (st.lastX - e.clientX);
+		st.lastX = e.clientX;
+		var p = st.p + step / w;
+		if (p < 0) p = 0; if (p > 1) p = 1;
+		st.p = p;
+		if (st.mode === "left") applyLeft(p); else applyRight(p);
+	}, true);
+	document.addEventListener("touchmove", function (e) {
+		if (st && st.decided && !st.abort) { try { e.preventDefault(); } catch (_) {} }
+	}, { passive: false, capture: true });
+	function finish(e) {
+		if (!st) return;
+		var s = st; st = null;
+		if (!s.decided || s.abort) return;
+		var dt = Math.max(1, Date.now() - s.t0);
+		var v = (s.lastX - s.x0) / dt * 1000;
+		var vOpen = s.mode === "left" ? v : -v;
+		var open = Math.abs(vOpen) >= FLING ? vOpen > 0 : s.p >= 0.5;
+		window.__mpSwipeClickBlock = 1;
+		setTimeout(function () { window.__mpSwipeClickBlock = 0; }, 200);
+		if (s.mode === "left") endLeft(open); else endRight(open);
+	}
+	document.addEventListener("pointerup", finish, true);
+	document.addEventListener("pointercancel", function () { finish(null); }, true);
+	document.addEventListener("click", function (e) {
+		if (window.__mpSwipeClickBlock) { try { e.stopPropagation(); e.preventDefault(); } catch (_) {} }
+	}, true);
+})();
+
+/* ══ 2026-12-20 vc213：④ 底部统计药丸字号跟「3%」（ContextMeter）走 ═══════════════════
+   3% 那枚是正常大小，[data-composer-stat] 两枚被放大 → 直接把它们 inline font-size 设成 3% 的。 */
+(function () {
+	if (typeof window === "undefined" || window.__mpStatsFontFix) return;
+	window.__mpStatsFontFix = 1;
+	setInterval(function () {
+		try {
+			var dock = document.querySelector("[data-composer-dock]");
+			if (!dock) return;
+			var pct = null, bs = document.querySelectorAll("button");
+			for (var i = 0; i < bs.length; i++) {
+				var a = bs[i].getAttribute("aria-label") || "";
+				var t = (bs[i].textContent || "").trim();
+				if (a.indexOf("上下文") >= 0 || /^\d+(\.\d+)?%$/.test(t)) { pct = bs[i]; break; }
+			}
+			if (!pct) return;
+			var fs = getComputedStyle(pct).fontSize;
+			var sts = dock.querySelectorAll("[data-composer-stat]");
+			for (var j = 0; j < sts.length; j++) {
+				if (sts[j].style.getPropertyValue("font-size") !== fs) sts[j].style.setProperty("font-size", fs, "important");
+			}
+		} catch (e) { /* 静默 */ }
+	}, 800);
 })();

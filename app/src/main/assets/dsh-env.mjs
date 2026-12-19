@@ -111,6 +111,7 @@ const GROUPS = [
       {
         id: 'pnpm', label: 'PNPM', desc: '引擎自带的包管理器', kind: 'builtin',
         probe: [pickBin('/usr/local/bin/pnpm', '/usr/bin/pnpm', path.join(BIN, 'pnpm')), '-v'], required: true, estMb: 0,
+        sizeDirs: ['/usr/local/lib/node_modules/pnpm'],
       },
     ],
   },
@@ -120,6 +121,7 @@ const GROUPS = [
       {
         id: 'python.core', label: 'Python', desc: 'Python 3 解释器', kind: 'apt',
         pkgs: ['python3'], probe: [path.join(BIN, 'python3'), '-V'], estMb: 45,
+        sizeDirs: ['/usr/lib/python3.12'],
       },
       {
         id: 'python.link', label: 'Python 链接', desc: '把 python 命令链接到 python3', kind: 'link',
@@ -127,7 +129,7 @@ const GROUPS = [
       },
       {
             id: 'python.venv', label: '虚拟环境', desc: 'python3-venv + ensurepip', kind: 'apt',
-            pkgs: ['python3-venv'], probe: [path.join(BIN, 'python3'), '-c', 'import venv, ensurepip; print("ok")'],
+            pkgs: ['python3-venv'], probe: [path.join(BIN, 'python3'), '-c', 'import venv, ensurepip, sys; print(sys.version.split()[0])'],
             requires: ['python.core'], estMb: 12,
       },
       {
@@ -263,7 +265,13 @@ function probeOf(item) {
     const p = path.join(BIN, item.link.name);
     try {
       const st = fs.lstatSync(p);
-      return { ok: st.isSymbolicLink() || st.isFile(), version: st.isSymbolicLink() ? 'link' : 'file' };
+      const ok = st.isSymbolicLink() || st.isFile();
+      /* 2026-12-20 vc212：以前固定写 'link'/'file' → 绿字只能显示 link。改成跑 probe 拿真版本号（python -V → Python 3.12.3）。 */
+      if (ok && item.probe) {
+        const r = runSync(item.probe[0], item.probe.slice(1), 15000);
+        if (r.code === 0) return { ok: true, version: normalizeVersion(item, r.out) };
+      }
+      return { ok, version: st.isSymbolicLink() ? 'link' : 'file' };
     } catch { return { ok: false, version: null }; }
   }
   if (item.kind === 'check') {
@@ -287,11 +295,17 @@ function normalizeVersion(item, out) {
   const text = String(out || '');
   const s = (text.split('\n').find((l) => l.trim()) || '').trim();
   if (item.id === 'java.jdk') { const m = s.match(/version "([^"]+)"/); return m ? m[1] : s; }
-  if (item.id === 'ssh.client') { const m = s.match(/OpenSSH[_\s]([^\s,]+)/); return m ? m[1] : s; }
+  if (item.id === 'ssh.client' || item.id === 'ssh.sshd') { const m = s.match(/OpenSSH[_\s]([^\s,]+)/); return m ? m[1] : s; }
   if (item.id === 'python.core' || item.id === 'python.link') { const m = s.match(/Python\s+([\w.]+)/); return m ? m[1] : s; }
   if (item.id === 'go.apt') return s.replace(/^go version\s+/, '').split(' ')[0];
   if (item.id === 'java.gradle') { const m = text.match(/Gradle\s+([\d.]+)/); return m ? m[1] : s.slice(0, 40); }
   if (item.id === 'node') return s.replace(/^v/, 'v');
+  /* 2026-12-20 vc212：这几项以前还落 s.slice(0,60) → 绿字里是整段原始输出；改成只要版本号 */
+  if (item.id === 'python.pip') { const m = s.match(/pip\s+([\d.]+)/i); return m ? m[1] : s; }
+  if (item.id === 'python.uv') { const m = s.match(/uv\s+([\d.]+)/i); return m ? m[1] : s; }
+  if (item.id === 'rust.apt') { const m = s.match(/rustc\s+([\d.]+)/); return m ? m[1] : s; }
+  if (item.id === 'rust.rustup') { const m = s.match(/rustup\s+([\d.]+)/); return m ? m[1] : s; }
+  if (item.id === 'ssh.sshpass') { const m = s.match(/sshpass\s+([\d.]+)/i); return m ? m[1] : s; }
   return s.slice(0, 60);
 }
 
@@ -307,12 +321,25 @@ function dpkgSnapshot() {
 }
 function sizeOf(item, state, snap) {
   const st = state.items[item.id];
-  if (!st) return null;
   let kb = 0;
-  for (const p of st.pkgs || []) kb += snap.get(p) || 0;
-  if (st.dirs) for (const d of st.dirs) {
-    const mb = cachedSize(d);
-    if (mb !== null) kb += mb * 1024;
+  if (st) {
+    for (const p of st.pkgs || []) kb += snap.get(p) || 0;
+    if (st.dirs) for (const d of st.dirs) {
+      const mb = cachedSize(d);
+      if (mb !== null) kb += mb * 1024;
+    }
+  } else {
+    /* 2026-12-19 vc208：未纳管的已装项也要有大小 —— 绿字要显示「版本号 +文件大小」、不再出现「未纳管」。
+       兜底：声明的 apt 包名（dpkg Installed-Size）＋ sizeDirs（du 缓存）＋ 探测到的可执行文件实际大小。 */
+    for (const p of item.pkgs || []) kb += snap.get(p) || 0;
+    if (item.sizeDirs) for (const d of item.sizeDirs) {
+      const mb = cachedSize(d);
+      if (mb !== null) kb += mb * 1024;
+    }
+  }
+  /* kb 仍为 0（link / 只有符号链的条目等）→ 用探测到的可执行文件实际大小兜底 */
+  if (!kb && item.probe && item.probe[0]) {
+    try { const s = fs.statSync(item.probe[0]); if (s.isFile()) kb += Math.round(s.size / 1024); } catch {}
   }
   return kb ? Math.round(kb / 1024) : 0;
 }
@@ -608,6 +635,10 @@ function sizeData() {
   const state = readState();
   for (const st of Object.values(state.items || {})) {
     for (const d of st.dirs || []) dirSizeMb(d);
+  }
+  /* 2026-12-19 vc208：未纳管项的 sizeDirs 也要量（绿字要显示「版本号 +文件大小」） */
+  for (const g of GROUPS) for (const it of g.items) {
+    for (const d of it.sizeDirs || []) dirSizeMb(d);
   }
   return { totalMb, freeMb: freeSpaceMb(), at: Date.now() };
 }
