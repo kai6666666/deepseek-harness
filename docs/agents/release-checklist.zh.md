@@ -90,3 +90,10 @@ sh _verify_vc186.sh        # AI 浏览器面板 P3 六项：C 全屏 / ①自动
 | Release 页 Source code 显示旧提交 | 只换了资产，没移 tag | `git tag -f -a <tag> <sha>` + `git push -f refs/tags/<tag>` |
 | artifact 下载 403 / 短传 / 拼出假 zip | 签名 URL 过期、单连接太慢 | 用 `_dl.py`（分片 + 断点续跑 + 签名刷新 + sha 校验） |
 | 文档提交也触发了构建 | 改到了 `app/**` 等路径 | 纯 `docs/README/CHANGELOG` 不会触发，检查是否误改代码目录 |
+
+## 9. 0.3.0-rc.4 发布后的补充口径（2026-12-19）
+- 版本号四处同源：`tools/app-version.txt`、`CHANGELOG.md` 顶部（`## [<versionName>]` + `vc=<n>`）、`docs/changelog/<versionName>.md`、`app/build.gradle.kts` 模板默认值（CI 虽会 sed 覆盖，本地默认值也别留旧值）+ README。
+- 当 `tag == v<versionName>` 时直接走 `publish-apk.yml`（`artifact_name=dsh-system-release`、`prerelease=0`、`src_ref=main`），一次把 APK/插件 zip/runtime 分片/manifest/SHA256SUMS 全挂上。
+- 发布后 `sh tools/check-tag-source.sh v<版本>` 必须 ✓；若发布后又追加了 docs 提交，用 `git tag -f -a <tag> <main HEAD> -m …` + `git push -f origin refs/tags/<tag>` 追平（Release 的 Source code 快照就跟着变）。
+- 只要 APK 一个资产：`DELETE /repos/<owner>/<repo>/releases/assets/<id>` 逐个删（或 `PATCH /releases/<id>` 改正文去掉 SHA256SUMS 引用）。
+- `apk.yml` 的「发布到 Release」step 已不再写死 `REL_TAG`：step 内 `REL_TAG="v${V_NAME}-debug"`（仅 `main` + `vars.PUBLISH_FROM_APK == 'true'` 时跑，`-debug` 后缀不与正式 `v<versionName>` 撞车）。

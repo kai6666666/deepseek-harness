@@ -1,4 +1,6 @@
-# 升级计划：0.3.0-rc.2 → 0.3.0-rc.4（Android 壳，v0.3.0-rc.4-1）
+# 升级计划：0.3.0-rc.2 → 0.3.0-rc.4（Android 壳，v0.3.0-rc.4-1 → 正式版 v0.3.0-rc.4）
+> 最终状态（2026-12-19）：**已发布正式版 `v0.3.0-rc.4`**（versionName 0.3.0-rc.4 / versionCode 207，Release 只留 `dsh-android-0.3.0-rc.4-arm64.apk` 215,045,454 B / sha256 `72f1f636…2db3`）；已合并 `main`；tag = `main` HEAD（源码快照一致）；旧测试版 `v0.3.0-rc.2-1` 已删。
+
 
 - 基线：`fix/devenv-remote` @ `35f8f13`；engine `0.3.0-rc.2`；app `0.3.0-rc.2-4 / vc204`；mobile-ui `1.1.0-256`。
 - 目标：engine `0.3.0-rc.4`；app `0.3.0-rc.4-1 / vc205`；mobile-ui 默认保持 `1.1.0-256`（如遇样式兼容再 bump `1.1.0-257`）。

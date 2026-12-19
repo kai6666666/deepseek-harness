@@ -2749,3 +2749,11 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
 - 收尾统一（2026-12-19）：`app/build.gradle.kts` 模板默认值 `versionCode=98` / `versionName="0.2.2-rc.5-debug.13"` → `207` / `"0.3.0-rc.4"`（此前一直靠 CI 的 sed 覆盖，仓库自身是旧值）；真机覆盖装 vc207 debug APK（`app-system-debug.apk` 215,061,262 B，`output-metadata`: 0.3.0-rc.4 / 207），`dumpsys package` 显示 versionName=0.3.0-rc.4 / versionCode=207。
 - 修 `apk.yml` 旧 REL_TAG：删掉 workflow 级 `REL_TAG: v0.2.2-rc.5-debug` 写死，改为「发布到 Release」step 内 `REL_TAG="v${V_NAME}-debug"`（随 versionName 生成，`-debug` 后缀与正式 Release tag 错开）；该 step 仍只在 `main + vars.PUBLISH_FROM_APK == 'true'` 时跑。
 - 源码追平（2026-12-19）：Release tag `v0.3.0-rc.4` 原指向 `c018f32`（6 个提交之前，那时还是 0.3.0-rc.4-2/vc206 的旧源码），已 `git tag -f -a` 移到 `main` HEAD（含 0.3.0-rc.4/vc207 版本对齐、`app/build.gradle.kts` 模板同步、`apk.yml` REL_TAG 修复），`check-tag-source.sh` → ✓；Release 页 Source code 快照 = 发布源码。
+
+## §4.55 v0.3.0-rc.4 发布收口（2026-12-19）
+- 版本号：`0.3.0-rc.4-2` / vc206 → **`0.3.0-rc.4` / vc207**；`app/build.gradle.kts` 模板同步；真机已装 vc207 debug（dumpsys: versionName 0.3.0-rc.4 / versionCode 207）。
+- Release `v0.3.0-rc.4`：只保留 `dsh-android-0.3.0-rc.4-arm64.apk` 一个资产（215,045,454 B / sha256 `72f1f636…2db3`）；其余 8 个资产按主人要求删除；正文 versionName 0.3.0-rc.4 / versionCode 207。
+- 源码同步：tag `v0.3.0-rc.4` 从 `c018f32` 追平到 `main` HEAD（`23773b8`），`check-tag-source.sh` ✓。
+- CI 修复：`apk.yml` 的 `REL_TAG` 不再写死 `v0.2.2-rc.5-debug` → 发布 step 内 `REL_TAG="v${V_NAME}-debug"`。
+- 工作区清理（2026-12-19）：删 `.dl150` 旧构建（rc1 / rc2 / rc203–rc206、rc205-part、Dec5–7 临时脚本）与 `_smoke-repo-rc1/rc2/rc4`，约释放 3.1 GB；保留 `.dl150/rc207`（当前 debug APK）、参考源码、`_archive`、`.backup`。
+- 文档：`docs/PLAN.md` 基线更新；`docs/agents/release-checklist.zh.md` 补 0.3.0-rc.4 口径；新建 `docs/plan/README.md` 索引；工作区 `_upgrade-plan-0.3.0-rc.4.md` 重新同步。
