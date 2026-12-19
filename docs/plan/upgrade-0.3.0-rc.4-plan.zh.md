@@ -211,3 +211,9 @@ docs/plan/upgrade-0.3.0-rc.4-plan.zh.md（执行记录）
 - 修复：移除插件内重复的旧 `connection.requestRejection` 准入函数与调用；路由统一依赖 WebServer 默认 `auth:'required'` 的 Host/Origin/Cookie 校验（并保留 GET/HEAD 方法限制与 payload/错误处理）。
 - 版本：market `1.0.2→1.0.3`、agnes `1.0.2→1.0.3`（app-pet 保持 `1.0.5`），重打 tgz+manifest；app `0.3.0-rc.4-1→0.3.0-rc.4-2 / vc206`。
 - CI run（vc206）成功；APK 215,061,214 B，sha256 `bb454e16beb766b0b82fb70ff8c34602c5ac5dff6587f541d0459931903826f4`；真机安装 vc206，bundled state 变为 market/agnes `1.0.3`，Agnes「多模态配置」正常加载内置免费号池（无错误），市场正常显示 19 个插件目录（无 503）。
+
+## 发布记录（2026-12-19）：v0.3.0-rc.4-2 正式版
+- 主人决定：远程连接计划暂停；本轮只做「发布 0.3.0-rc.4 正式版 + 删除测试版 + 合并分支」。
+- 合并：`main` fast-forward 到 `upgrade/v0.3.0-rc.4`（50 commits，无分叉）。
+- 发布：`publish-apk.yml`（`artifact_name=dsh-system-release`、`prerelease=0`、`src_ref=main`）→ tag `v0.3.0-rc.4-2`（= v + versionName）。
+- 删除：旧 prerelease `v0.3.0-rc.2-1`（vc201 测试版）及其 tag。

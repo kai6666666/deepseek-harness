@@ -2734,3 +2734,12 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
 - 真机：覆盖装 debug `firstInstallTime` 未变；首启进度屏 61%，boot.timeline total=100293ms；冷启动 1175 ms；state 三插件升到 1.0.1/1.0.1/1.0.4；`rescue`/`web/cordis.patch.yml` 哈希不变，`web/package.json` 仅 bundled 依赖路径更新；`app.log` 无 cua/migrate/`did not activate`；smoke OK=16/FAIL=0/SKIP=1；主人真机 18 项回归全部通过。
 - 不变量：I20 mobile-ui 三处同源；I22 带 `-N` tag 走 API 手工建 prerelease；CHANGELOG/vc 与版本同提交（CI `version.sh --check` 硬门禁）。
 
+
+## §4.54 v0.3.0-rc.4-2 正式版：引擎升 dsh 0.3.0-rc.4（vc205→vc206）并合并发布
+- 对比与计划：`docs/plan/upgrade-0.3.0-rc.4-diff.zh.md`、`docs/plan/upgrade-0.3.0-rc.4-plan.zh.md`（rc.2→rc.4 无删包 / 0 删除文件）。
+- 引擎：`tools/engine-version.txt` → 0.3.0-rc.4；6 个 runtime 补丁按 rc.4 复验（anchors 5/5、make-patches 6 WANT、apply 6/6、patch-marks 2/2）；`pins.json` 加 rc.4 段并保留旧段。
+- 版本：app `0.3.0-rc.4-1` / vc205 → `0.3.0-rc.4-2` / vc206；mobile-ui 1.1.0-256；随包插件 vc205 `1.0.2/1.0.2/1.0.5` → vc206 `1.0.3/1.0.3/1.0.5`（修 `connection.requestRejection` 已移除导致的 503）。
+- 真机：vc205 覆盖安装 rootfs 分片替换、无平台包泄漏、三插件 state 对齐、`web/cordis.patch.yml` 与 rescue 哈希不变、smoke OK=16/FAIL=0/SKIP=1；vc206 修后 Agnes 多模态配置页与市场目录正常（19 个插件）。
+- 发布：`upgrade/v0.3.0-rc.4` ff 合并 `main`（50 commits）；tag `v0.3.0-rc.4-2` 走 `publish-apk.yml`（artifact_name=dsh-system-release、prerelease=0、src_ref=main）；9 个资产（APK、plugins zip、runtime-chunks.json、manifest.json、rootfs 总+3 分片、SHA256SUMS.txt）。
+- 删除：旧 prerelease `v0.3.0-rc.2-1` 及 tag `v0.3.0-rc.2-1` 已删。
+- 不变量：I22 补充 —— `tag == v` + versionName 时直接走 `publish-apk.yml`（prerelease=0 + dsh-system-release）。
