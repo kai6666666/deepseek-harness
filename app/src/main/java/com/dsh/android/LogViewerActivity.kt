@@ -171,8 +171,6 @@ class LogViewerActivity : AppCompatActivity() {
 
         env.text = "${VersionInfo.summary()} · ${VersionInfo.deviceSummary()}"
         env.append("\n内存 ${LogStore.entries().size} 条 · 本次启动 ${BootState.bootId}")
-        val pending = runCatching { LogUploader.pendingCount(logsDir()) }.getOrDefault(0)
-        if (pending > 0) env.append(" · $pending 份待上传")
     }
 
     // ── 加载与筛选 ───────────────────────────────────────────────────────────
@@ -542,7 +540,10 @@ class LogViewerActivity : AppCompatActivity() {
     }.getOrNull()
 
     /**
-     * 上传：先确保有一个新鲜包，再入待传队列并立刻发。
+     * 上传：点击时现场打包一个新鲜诊断包（含日志与崩溃现场），随后直接上传。
+     *
+     * 不再入 `pending/` 队列，也不再由启动路径自动重试；失败时包留在
+     * `logs/export/`，供用户手动导出或再次点击上传。
      *
      * ⚠️ 上传**成功与失败都要提示**（用户明确要求）。而且失败时要说清「包还在
      * 本地」——否则用户以为白点了，会反复点。
@@ -559,9 +560,8 @@ class LogViewerActivity : AppCompatActivity() {
                 handler.post { toast(getString(R.string.logs_export_failed, "见日志里的 Diagnostic 条目")) }
                 return@Thread
             }
-            // 入待传队列：上传失败时它留在 pending/，下次启动自动重试。
-            val queued = LogUploader.enqueue(bundle, logsDir()) ?: bundle
-            LogUploader.upload(queued, "manual") { ok, msg ->
+            // 直接上传当前包；失败时文件保留在 export/，不自动重试。
+            LogUploader.upload(bundle, "manual") { ok, msg ->
                 handler.post {
                     // ⚠️ 成功时若服务器回了编号，那个编号要显示出来 ——
                     //   用户反馈问题时报编号，我们就能直接定位到这一份包。

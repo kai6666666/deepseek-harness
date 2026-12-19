@@ -24,6 +24,7 @@ const PREFIX = '/usr';
 //   （vc72 真机截图复现）。
 //   现在由宿主注入 DSH_USER_HOME（= filesDir/home 的 canonicalPath，guest 内可见）。
 const HOME = process.env.DSH_USER_HOME || '/root';
+const CARGO_BIN = path.join(HOME, '.cargo/bin');
 const STATE_FILE = path.join(FILES, 'devenv/env-state.json');
 const BIN = path.join(PREFIX, 'bin');
 const SIZE_CACHE = path.join(FILES, 'devenv/size-cache.json');
@@ -83,7 +84,7 @@ const ENV = {
   HOME,
   TMPDIR: process.env.TMPDIR || '/tmp',
   DEBIAN_FRONTEND: 'noninteractive',
-  PATH: `${BIN}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`,
+  PATH: `${CARGO_BIN}:${BIN}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`,
   ...(fs.existsSync(CA_CRT) ? {
     PIP_CERT: CA_CRT,
     SSL_CERT_FILE: CA_CRT,
@@ -179,9 +180,9 @@ const GROUPS = [
         pkgs: ['rustc', 'cargo'], probe: [path.join(BIN, 'rustc'), '--version'], estMb: 900,
       },
       {
-        id: 'rust.rustup', label: 'rustup 工具链', desc: '保留给手动安装（推荐上方 apt 版 Rust & Cargo）', kind: 'custom',
-        custom: 'rustup', unsupported: true,
-        probe: [path.join(HOME, '.cargo/bin/rustup'), '-V'], estMb: 1000,
+        id: 'rust.rustup', label: 'rustup 工具链', desc: 'rustup 安装的 Rust 工具链（优先于 apt 版）', kind: 'custom',
+        custom: 'rustup',
+        probe: [path.join(CARGO_BIN, 'rustup'), '-V'], estMb: 1000,
       },
     ],
   },
@@ -416,16 +417,19 @@ async function installGradle(item, say) {
 }
 
 async function installRustup(item, say) {
-  say('安装 rustup（写入 $HOME/.cargo）');
+  say('安装 rustup（写入 $HOME/.rustup 与 $HOME/.cargo，minimal profile）');
+  const script = path.join(PREFIX, 'tmp/rustup-init.sh');
   const r = await runStream(path.join(BIN, 'curl'), [
-    '-sSf', 'https://sh.rustup.rs', '-o', path.join(PREFIX, 'tmp/rustup-init.sh'),
+    '-sSf', 'https://sh.rustup.rs', '-o', script,
   ], say, 300000);
   if (r.code !== 0) throw new Error('下载 rustup-init 失败');
   const sh = await runStream(path.join(BIN, 'bash'), [
-    path.join(PREFIX, 'tmp/rustup-init.sh'), '-y', '--no-modify-path',
+    script, '-y', '--no-modify-path', '--profile', 'minimal',
   ], say, 1800000);
+  try { fs.unlinkSync(script); } catch {}
   if (sh.code !== 0) throw new Error('rustup 安装失败');
   const pr = probeOf(item);
+  if (!pr.ok) throw new Error('rustup 装完了但探测不到 $HOME/.cargo/bin/rustup');
   return { dirs: [path.join(HOME, '.rustup'), path.join(HOME, '.cargo')], version: pr.version };
 }
 
@@ -476,9 +480,13 @@ async function removeItem(item, state, say) {
       const p = l.split(' -> ')[0];
       try { fs.unlinkSync(p); } catch {}
     }
-    for (const d of st?.dirs || []) {
+    const dirs = (Array.isArray(st?.dirs) && st.dirs.length)
+      ? st.dirs
+      : (item.custom === 'rustup' ? [path.join(HOME, '.rustup'), path.join(HOME, '.cargo')] : []);
+    for (const d of dirs) {
       try { fs.rmSync(d, { recursive: true, force: true }); } catch {}
     }
+    try { fs.unlinkSync(path.join(CARGO_BIN, 'rustc')); } catch {}
     return;
   }
 

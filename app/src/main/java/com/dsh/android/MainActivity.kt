@@ -2972,7 +2972,6 @@ class MainActivity : AppCompatActivity() {
                 put("warn", all.count { it.level == 'W' })
                 put("error", all.count { it.level == 'E' })
                 put("crash", CrashRecorder.sceneCount())
-                put("pending", LogUploader.pendingCount(File(filesDir, DshApplication.LOG_DIR)))
                 put("lastExit", prev.describe())
                 put("uploadConfigured", LogUploader.configured)
                 put("version", VersionInfo.summary())
@@ -2981,7 +2980,7 @@ class MainActivity : AppCompatActivity() {
             Log.w(DshApplication.TAG, "读日志摘要失败", it)
             // 返回一个结构完整的空对象而不是空串：页面侧可以直接读字段，
             // 不用先判空 —— 少一个出错分支。
-            """{"total":0,"warn":0,"error":0,"crash":0,"pending":0,""" +
+            """{"total":0,"warn":0,"error":0,"crash":0,""" +
                 """"lastExit":"读取失败","uploadConfigured":false,"version":""}"""
         }
     }

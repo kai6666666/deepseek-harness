@@ -418,6 +418,7 @@ object WirelessDebugging {
         runner: File,
         adbHome: File,
         dshHome: File,
+        skipIfPrivileged: Boolean = false,
     ) {
         if (guard?.isAlive == true) return
         guarding = true
@@ -456,7 +457,7 @@ object WirelessDebugging {
                     continue
                 }
                 val result = try {
-                    ensureTcpPort(app, nodeBin, runner, adbHome, dshHome)
+                    ensureTcpPort(app, nodeBin, runner, adbHome, dshHome, skipIfPrivileged)
                 } catch (t: Throwable) {
                     Result(false, "守护探测异常：${t.message}")
                 }
@@ -516,7 +517,15 @@ object WirelessDebugging {
         runner: File,
         adbHome: File,
         dshHome: File,
+        skipIfPrivileged: Boolean = false,
     ): Result {
+        // 自动自愈/守护路径：已有 Shizuku/root/ADB 时直接跳过，不再
+        // 做 mDNS 探测或写「固定端口未就绪」警告。手动「切到固定端口」
+        // 不传 skipIfPrivileged，仍会按用户要求实际尝试。
+        if (skipIfPrivileged) {
+            val via = runCatching { PrivilegeAvailability.active(context) }.getOrNull()
+            if (via != null) return Result(true, "已有可用特权通道（$via），跳过固定端口探测")
+        }
         // ⚠️ 同一时刻只允许一轮切换。理由见 [switching] 的注释：并发的 `tcpip`
         //    会互相把 adbd 重启掉，比不切还糟。后来者**如实报「没切」**——
         //    不能报成功：调用方（设置页按钮 / 守护）要据此判断通道到底可不可用。

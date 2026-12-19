@@ -139,8 +139,9 @@ internal object DirectLaunch {
             put("TEMP", tmp.absolutePath)
             put(
                 "PATH",
-                listOf("usr/local/sbin", "usr/local/bin", "usr/sbin", "usr/bin", "sbin", "bin")
-                    .joinToString(":") { File(rootfs, it).absolutePath },
+                (listOf(File(home, ".cargo/bin").absolutePath) +
+                    listOf("usr/local/sbin", "usr/local/bin", "usr/sbin", "usr/bin", "sbin", "bin")
+                        .map { File(rootfs, it).absolutePath }).joinToString(":"),
             )
             put("NODE_PATH", File(rootfs, "opt/dsh/node_modules").absolutePath)
             put("NODE_OPTIONS", "--dns-result-order=ipv4first")

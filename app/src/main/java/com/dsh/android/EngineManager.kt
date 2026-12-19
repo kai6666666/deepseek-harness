@@ -6977,6 +6977,7 @@ class EngineManager private constructor(private val context: Context) {
                     runner = runner,
                     adbHome = adbHome,
                     dshHome = dshHome,
+                    skipIfPrivileged = true,
                 )
             }.onSuccess {
                 // ⚠️ 成功也要打：这条自愈**没有**任何界面反馈，不打日志的话
@@ -6995,6 +6996,7 @@ class EngineManager private constructor(private val context: Context) {
                 runner = runner,
                 adbHome = adbHome,
                 dshHome = dshHome,
+                skipIfPrivileged = true,
             )
         }
     }
@@ -8536,7 +8538,7 @@ class EngineManager private constructor(private val context: Context) {
           *      （99 → 100 / 33 → 34），否则会回退，设备上静默跑回没有这张卡的旧 UI。
           *      ⚠️ 两个戳都 bump（本常量 99 → 100，-CompatVersion 33 → 34）。
           */
-        private const val MOBILE_UI_VERSION = "1.1.0-254"
+        private const val MOBILE_UI_VERSION = "1.1.0-255"
         private const val MOBILE_UI_STAMP = ".mobile_ui_version"
 
         // ── 出厂默认设置 ─────────────────────────────────────────────

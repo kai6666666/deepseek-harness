@@ -4682,6 +4682,7 @@ row("proj", "🌐", t("project"), MP_ABOUT_REPO, () => openUrl(MP_ABOUT_REPO), c
 row("star", "★", t("star"), "", () => openUrl(MP_ABOUT_REPO + "/stargazers"), chev, true),
 row("log", "🕘", t("changelog"), "", () => { setView("logs"); loadReleases(); }, chev, true),
 row("lic", "📄", t("licenses"), "", () => openUrl(MP_ABOUT_REPO + "/blob/main/LICENSE"), chev, true)),
+e(mpLanAccessCard),
 e("div", { style: mpDs(MP_ABOUT_S.card, "card") },
 row("contact", "✉", t("contact"), t("contactSub"), () => openUrl(MP_ABOUT_REPO + "/issues"), chev, false),
 row("dev", "👤", t("developer"), t("devName"), null, e("span", { style: MP_ABOUT_S.arrow }, ""), true)),
@@ -10628,7 +10629,7 @@ setTimeout(function(){ try { mpEnsureRefreshItem(); } catch (_) { /* 静默 */ }
 		   本分节就是**设置界面那个入口**。它自己不显示日志内容，只做三件事：
 
 		     ① 让用户知道日志系统存在（默认没人会去翻文件系统）
-		     ② 给出摘要（多少条、几条错误、几份崩溃现场、几份待上传）——
+		     ② 给出摘要（多少条、几条错误、几份崩溃现场）——
 		        用户看到"3 条错误、2 份崩溃现场"才知道值得点进去
 		     ③ 一键拉起**原生**日志界面
 
@@ -10655,7 +10656,6 @@ setTimeout(function(){ try { mpEnsureRefreshItem(); } catch (_) { /* 静默 */ }
 			rowWarn: "警告",
 			rowError: "错误",
 			rowCrash: "崩溃现场",
-			rowPending: "待上传",
 			rowLastExit: "上次退出",
 			open: "打开日志界面",
 			refresh: "刷新",
@@ -10671,7 +10671,7 @@ setTimeout(function(){ try { mpEnsureRefreshItem(); } catch (_) { /* 静默 */ }
 			how1: "点「打开日志界面」—— 那是原生界面，**引擎没起来时也能用**。",
 			how2: "界面里可以按级别（警告/错误）和来源（应用/引擎/网页/崩溃）筛选，也能搜关键字。",
 			how3: "「导出诊断包」生成一个 zip：含设备信息、三份日志、崩溃现场和一份自动结论（diagnosis.json）。",
-			how4: "「上传给开发者」直接发出去；失败会留在本地，下次启动自动重试。",
+			how4: "「上传给开发者」只在点击时现场打包并上传；失败会留在本地，不会自动重试。",
 			notesTitle: "几点说明",
 			note1: "日志会脱敏：token、api key、密钥一类的内容写盘前就被替换掉了。",
 			note2: "日志不记录会话正文，只记元信息（哪个会话、什么时间、什么动作）。",
@@ -10691,7 +10691,6 @@ setTimeout(function(){ try { mpEnsureRefreshItem(); } catch (_) { /* 静默 */ }
 			rowWarn: "Warnings",
 			rowError: "Errors",
 			rowCrash: "Crash scenes",
-			rowPending: "Pending upload",
 			rowLastExit: "Last exit",
 			open: "Open log viewer",
 			refresh: "Refresh",
@@ -10707,7 +10706,7 @@ setTimeout(function(){ try { mpEnsureRefreshItem(); } catch (_) { /* 静默 */ }
 			how1: "Tap \"Open log viewer\" — that is a native screen and works even when the engine never started.",
 			how2: "Filter by level (warnings/errors) and by source (app/engine/web/crash); search by keyword.",
 			how3: "\"Export bundle\" produces a zip with device info, three logs, crash scenes and an automatic diagnosis (diagnosis.json).",
-			how4: "\"Upload\" sends it straight away; if it fails the bundle stays locally and is retried on next launch.",
+			how4: "\"Upload\" packages and uploads only when tapped; on failure the bundle stays local and is not retried automatically.",
 			notesTitle: "Notes",
 			note1: "Logs are redacted: tokens, API keys and secrets are replaced before anything is written to disk.",
 			note2: "Message bodies are not logged — only metadata (which session, when, what action).",
@@ -10763,7 +10762,6 @@ setTimeout(function(){ try { mpEnsureRefreshItem(); } catch (_) { /* 静默 */ }
 						warn: o.warn | 0,
 						error: o.error | 0,
 						crash: o.crash | 0,
-						pending: o.pending | 0,
 						lastExit: typeof o.lastExit === "string" ? o.lastExit : "",
 						uploadConfigured: !!o.uploadConfigured,
 					});
@@ -10865,7 +10863,6 @@ setTimeout(function(){ try { mpEnsureRefreshItem(); } catch (_) { /* 静默 */ }
 						row(t("rowWarn"), (state.warn || 0) === 0, String(state.warn || 0)),
 						row(t("rowError"), (state.error || 0) === 0, String(state.error || 0)),
 						row(t("rowCrash"), crash === 0, String(crash)),
-						row(t("rowPending"), (state.pending || 0) === 0, String(state.pending || 0)),
 						row(t("rowLastExit"), true, state.lastExit || "—"),
 						row(t("rowTotal"), state.uploadConfigured, state.uploadConfigured ? t("uploadOn") : t("uploadOff")),
 					) : null,
@@ -11753,6 +11750,7 @@ nav: "局域网访问", title: "局域网访问",
 intro: "开启后，局域网内的其它设备可以访问本机 DSH（用于扫码登录/配对）。日常使用请保持关闭。",
 on: "已开启", off: "已关闭", ip: "本机地址", noip: "未检测到可用的局域网 IPv4（请连接 Wi-Fi）",
 enable: "开启", disable: "关闭", restart: "切换后引擎会自动重启",
+loading: "读取中…", working: "处理中…",
 bridge: "原生桥不可用（仅 system 版支持？）",
 },
 en: {
@@ -11760,11 +11758,15 @@ nav: "LAN access", title: "LAN access",
 intro: "When enabled, other devices on the LAN can reach DSH for QR login/pairing. Keep off for normal use.",
 on: "Enabled", off: "Disabled", ip: "Address", noip: "No LAN IPv4 found (connect to Wi-Fi)",
 enable: "Enable", disable: "Disable", restart: "The engine restarts after toggling",
+loading: "Loading…", working: "Working…",
 bridge: "Native bridge unavailable",
 },
 };
-function mpLanAccessSection() {
+/** 关于页里的「局域网访问」卡片（原独立分节已并入关于，不再单独注册 slot）。 */
+function mpLanAccessCard() {
 const React = mpPrivReact;
+if (!React) return null;
+const e = React.createElement;
 const dict = (typeof document !== "undefined" && (document.documentElement.lang || "").toLowerCase().startsWith("en")) ? MP_LAN_TEXT.en : MP_LAN_TEXT.zh;
 const [st, setSt] = React.useState({ phase: "loading", enabled: false, available: false, lanIp: null });
 const [busy, setBusy] = React.useState(false);
@@ -11786,43 +11788,23 @@ b.lanAccessSetEnabled(!st.enabled);
 setTimeout(() => { load(); setBusy(false); }, 1600);
 } catch (e) { setBusy(false); }
 };
-return React.createElement("div", { style: MP_DEV_S.section },
-React.createElement("h2", { style: MP_DEV_S.heading }, dict.title),
-React.createElement("p", { style: MP_DEV_S.intro }, dict.intro),
-React.createElement("div", { style: MP_DEV_S.card },
-React.createElement("div", { style: MP_DEV_S.row },
-React.createElement("span", { style: MP_DEV_S.name }, dict.ip),
-React.createElement("span", { style: MP_DEV_S.ver }, st.lanIp || dict.noip)),
-React.createElement("div", { style: MP_DEV_S.row },
-React.createElement("span", { style: MP_DEV_S.name }, st.enabled ? dict.on : dict.off),
-React.createElement("span", { style: { flex: 1 } }),
-React.createElement("button", { style: MP_DEV_S.btn, disabled: busy || st.noBridge, onClick: toggle }, st.enabled ? dict.disable : dict.enable)),
-React.createElement("p", { style: MP_DEV_S.intro }, st.noBridge ? dict.bridge : dict.restart)),
-st.error ? React.createElement("p", { style: Object.assign({}, MP_DEV_S.intro, { color: "#d05050" }) }, st.error) : null,
-);
-}
-function mpRegisterLanAccessSection(ctx) {
-if (mpPrivReact === null) {
-try { mpPrivReact = require("react"); } catch (e) { mpPrivReact = null; }
-}
-if (!mpPrivReact) return;
-try {
-ctx.inject(["slots", "locale"], (scope) => {
-scope.effect(
-() => scope.locale.register(MP_LAN_NS, { zh: { nav: MP_LAN_TEXT.zh.nav }, en: { nav: MP_LAN_TEXT.en.nav } }),
-"dsh-android-mobile: 局域网访问字典",
-);
-scope.slots.inject("settings.section", () => scope.slots.register({
-name: "settings.section",
-id: "dsh-android-lan",
-order: 24,
-label: () => MP_LAN_TEXT.zh.nav,
-locale: MP_LAN_NS,
-}, mpLanAccessSection));
-});
-} catch (e) {
-console.warn("[dsh-android-mobile] 注册局域网访问分节失败:", e && (e.stack || e.message || e));
-}
+const on = !!st.enabled;
+const badge = e("span", { style: { ...MP_ABOUT_S.badge, ...(on ? MP_ABOUT_S.badgeOn : MP_ABOUT_S.badgeOff) } }, on ? dict.on : dict.off);
+const btnStyle = { ...(on ? mpDs(MP_ABOUT_S.btn, "btn") : MP_ABOUT_S.btnPrimary), flex: "0 0 auto", width: "100%", opacity: (busy || st.noBridge) ? 0.5 : 1 };
+return e("div", { style: { ...mpDs(MP_ABOUT_S.card, "card"), padding: "13px 14px", display: "flex", flexDirection: "column", gap: "10px" } },
+e("div", { style: { display: "flex", alignItems: "center", gap: "12px" } },
+e("span", { style: mpDs(MP_ABOUT_S.icon, "icon") }, "📡"),
+e("span", { style: MP_ABOUT_S.rowMain },
+e("span", { style: MP_ABOUT_S.rowTitle }, dict.title),
+e("span", { style: MP_ABOUT_S.rowDesc }, st.phase === "loading" ? dict.loading : (st.lanIp || dict.noip))),
+badge),
+e("div", { style: { fontSize: "12.5px", lineHeight: "19px", color: "var(--dsw-alias-label-secondary, #555)" } }, dict.intro),
+e("div", { style: { display: "flex", alignItems: "center", gap: "8px", paddingTop: "10px", borderTop: "0.5px solid var(--dsw-alias-border-l2, #e2e2e2)" } },
+e("span", { style: { fontSize: "13px", color: "var(--dsw-alias-label-tertiary, #888)" } }, dict.ip),
+e("span", { style: { flex: 1, textAlign: "right", fontSize: "12.5px", wordBreak: "break-all" } }, st.lanIp || dict.noip)),
+e("button", { type: "button", style: { ...btnStyle, opacity: (busy || st.noBridge) ? 0.5 : 1 }, disabled: busy || st.noBridge, onClick: toggle }, busy ? dict.working : (on ? dict.disable : dict.enable)),
+e("div", { style: { fontSize: "12px", lineHeight: "18px", color: "var(--dsw-alias-label-tertiary, #888)" } }, st.noBridge ? dict.bridge : dict.restart),
+st.error ? e("div", { style: { fontSize: "12px", lineHeight: "18px", color: "#d05050" } }, st.error) : null);
 }
 /** 注册「开发环境」分节（order 27，排在运行日志 28 之前）。 */
 function mpRegisterDevEnvSection(ctx) {
@@ -12821,7 +12803,6 @@ if (!window.__mpHeaderMenuTimer) {
 			mpRegisterBubbleSection(ctx);
 			mpRegisterLogsSection(ctx);
 			mpRegisterDevEnvSection(ctx);
-			mpRegisterLanAccessSection(ctx);
 			mpRegisterAboutSection(ctx);
 			/* 修复 30c：注册 views.actions，让官方 ⋯ 及其「浏览更多插件 / 创建你的插件」
 			   菜单由官方渲染；官方按宽度裁 tab 的问题由「tabs 容器保持 360px 宽」解决。 */

@@ -175,13 +175,8 @@ object LogUploader {
         executor.execute {
             try {
                 val (ok, msg) = doUpload(ep, bundle, reason)
-                // ⚠️ 成功后**必须删掉 pending/ 里的那一份**，否则下次启动
-                //   [retryPending] 会把同一个包再传一遍。
-                //
-                //   这个坑真踩过（服务器上留了铁证）：两份包的 sha256 完全相同，
-                //   一份 reason=manual、一份 reason=startup-retry，间隔 2 分钟 ——
-                //   同一份诊断包被传了两次，白白浪费用户流量，也让服务端多一份重复。
-                //   手动上传与自动补传必须共用「成功即出队」这一个语义。
+                // 上传成功后删除本次生成的包；失败则保留在调用方给的目录
+                // （手动上传是 logs/export/），不会自动重试。
                 if (ok) runCatching { bundle.delete() }
                 onResult(ok, msg)
             } catch (t: Throwable) {
@@ -507,7 +502,7 @@ object LogUploader {
             }
         } catch (t: Throwable) {
             LogStore.app('W', "Upload", "诊断包上传异常: ${bundle.name} ${t.message}")
-            Pair(false, "上传失败：${t.message ?: t.javaClass.simpleName}（已留在本地，稍后自动重试）")
+            Pair(false, "上传失败：${t.message ?: t.javaClass.simpleName}（已留在本地，可手动重新上传）")
         } finally {
             runCatching { conn?.disconnect() }
         }

@@ -408,7 +408,7 @@ object LogCommandBridge {
                 "（引擎/网页输出刷屏时发生，与限流折叠是两回事）—— 它们不在缓冲里。"
         }
         if (pending > 0) {
-            notes += "有 $pending 个诊断包等待上传（网络恢复或下次启动时自动重试）。"
+            notes += "磁盘上有 $pending 个旧版本遗留的诊断包；当前版本不会自动重试，只有日志界面点「上传给开发者」才会现场打包上传。"
         }
         if (notes.isNotEmpty()) out.put("throttleNote", notes.joinToString(" "))
         // ⚠️ **这句话原先在两种失效形态下都是错的**（2026-10-14 真机实验证伪）。

@@ -55,7 +55,7 @@
     <string name="logs_exporting">正在生成诊断包…</string>
     <string name="logs_export_ok">诊断包已保存：\n%1$s</string>
     <string name="logs_export_failed">诊断包生成失败：%1$s</string>
-    <string name="logs_uploading">正在上传诊断包…</string>
+    <string name="logs_uploading">正在打包并上传诊断包…</string>
     <string name="logs_upload_progress">正在上传（%1$d 份待传）…</string>
     <string name="logs_no_pending">没有待上传的诊断包</string>
 

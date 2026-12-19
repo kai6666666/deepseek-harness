@@ -232,6 +232,13 @@ class ProotHost(
                         //   `com.dsh.android`，P4 换包名后路径全部落空，
                         //   表现为「设置 → 开发环境：无法获取状态（引擎插件未激活？）」。
                         put("DSH_FILES", context.filesDir.canonicalPath)
+                        // rustup 装在 $HOME/.cargo/bin；把它放在 PATH 最前，
+                        // 这样 rustup 安装的工具链优先于 apt 版 /usr/bin/rustc。
+                        put(
+                            "PATH",
+                            File(context.filesDir, "home").canonicalPath +
+                                "/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                        )
                         // B 阶段第 1 层：guest 侧时间戳 wrapper。
                         //   注入手段是 NODE_OPTIONS（`env -i` 里后者覆盖前者），
                         //   不碰本函数的任何形参，也不改 manifest 的 launch.argv。

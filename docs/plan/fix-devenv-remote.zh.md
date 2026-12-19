@@ -73,3 +73,7 @@ LAN 设备 → http://LAN_IP:F → Kotlin LanForwarder → 127.0.0.1:P
 - 冒烟：`OK=16 / FAIL=0 / SKIP=1`（build-time apply-patches 6/6）。
 - 待主人实测：设置页「局域网访问」分节显示、官方「远程连接」页二维码卡片出现与配对；手机 WebView 的剪贴板/二维码在 127 源下保持原行为。
 
+
+---
+## 6. vc203 追加（2026-12-19）
+- 需求与实现见 `docs/plan/rc2-3-fixes.zh.md`；版本 `0.3.0-rc.2-3 / vc203`，mobile-ui `1.1.0-255`。
