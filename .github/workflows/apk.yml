@@ -95,7 +95,6 @@ jobs:
     env:
       ASSETS_TAG: ${{ github.event.inputs.assets_release || vars.ASSETS_RELEASE }}
       STRICT_ASSETS: ${{ github.event.inputs.strict_assets || '0' }}
-      REL_TAG: v0.2.2-rc.5-debug
     steps:
       - uses: actions/checkout@v4
 
@@ -363,6 +362,9 @@ jobs:
           [ -n "$APK" ] || { echo "::error::no apk found"; exit 1; }
           V_NAME=$(grep '^versionName=' tools/app-version.txt | cut -d= -f2 | tr -d ' \r\n')
           V_CODE=$(grep '^versionCode=' tools/app-version.txt | cut -d= -f2 | tr -d ' \r\n')
+          # 调试包的 Release tag 随 versionName 生成（旧值写死 `v0.2.2-rc.5-debug` 已填）；
+          # 带 -debug 后缀与正式 Release 的 tag（v<versionName>）错开，避免误改正式 release。
+          REL_TAG="v${V_NAME}-debug"
           E_VER=$(tr -d ' \r\n' < tools/engine-version.txt)
           R_NODE=$(sed -n 's/^NODE_VERSION=${NODE_VERSION:-\([^}]*\)}.*/\1/p' tools/runtime/build-runtime.sh | head -1)
           NAME="dsh-android-${V_NAME}-arm64.apk"
