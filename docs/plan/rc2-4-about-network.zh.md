@@ -12,3 +12,10 @@
 - `mpAboutSection` 第一张卡片在 `pre` 行后插入 `row("net", "📡", …, () => setView("network"), chev, true)`。
 - 移除关于主页的 `e(mpLanAccessCard)`；新增 `networkView` 子页并接入 `return view === "logs" ? … : (view === "network" ? … : mainView)`。
 - 版本三处同源 bump `1.1.0-256`，app `0.3.0-rc.2-4/vc204`。
+
+## 验收记录（2026-12-19，真机 vc204）
+- CI run `50455076226` success；artifact `dsh-system-debug`（17296502144），APK 215,153,438 B，sha256 `9fd5c7021b60e6eda414fdbc7fbacfa5d5e3955a609b7c4c8bad87610f0cb`（见 /root/rc204 实测值）；`check-apk-assets.py` 20/20。
+- 安装 `0.3.0-rc.2-4 / vc204`（mobile-ui 1.1.0-256）覆盖成功。
+- 「关于」主页：允许预发布版行后出现 `📡 网络配置 ›`，主页不再直接出现局域网访问卡片；项目地址等后续卡片顺序不变。
+- 点击「网络配置」进入二级页：顶部返回 `‹ 网络配置`，内容为「局域网访问」卡片（标题、状态「已关闭」、本机地址、开启按钮、切换后自动重启提示）；点击 `‹ 网络配置` 可返回关于主页。
+- 既有项回归：Shizuku 可用时仍输出「已有可用特权通道（shizuku），跳过固定端口探测」；pending/export 为空；LAN 开关保持关闭。
