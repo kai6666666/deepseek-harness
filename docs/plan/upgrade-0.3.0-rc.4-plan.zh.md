@@ -1,0 +1,171 @@
+# 升级计划：0.3.0-rc.2 → 0.3.0-rc.4（Android 壳，v0.3.0-rc.4-1）
+
+- 基线：`fix/devenv-remote` @ `35f8f13`；engine `0.3.0-rc.2`；app `0.3.0-rc.2-4 / vc204`；mobile-ui `1.1.0-256`。
+- 目标：engine `0.3.0-rc.4`；app `0.3.0-rc.4-1 / vc205`；mobile-ui 默认保持 `1.1.0-256`（如遇样式兼容再 bump `1.1.0-257`）。
+- 输入：工作区 `deepseek-harness-dsh-v0.3.0-rc.4` 源码树；对比详见 `docs/plan/upgrade-0.3.0-rc.4-diff.zh.md`（工作区 `_diff-0.3.0-rc.4.md`）。
+- 状态：计划待主人确认，尚未改引擎版本/代码。
+
+## 0. 先决结论（升级前已知）
+
+- rc.2→rc.4 **无包删除、无源码文件删除**；npm 依赖树仅 +9 个可选非 Android 平台包，Android arm64 核心包集预期不变。
+- **功能收窄**：Chat 模式只保留 `web_search` / `web_fetch`，不再带入其它插件工具，也不再注入 `Current working directory` 上下文；Standard / PTC 预设不变。
+- **桌面行为**：CUA 默认开启（macOS/Windows），内置 `computer-use` skill 默认开启；Android 的 `cua.patch.yml` 平台禁用未变，仍不激活 CUA。
+- **Bash**：执行/回放允许省略 `description`（空串仍拒绝；模型 schema 仍要求 `description`）。
+- **阻塞问题超时**：新增 Host 侧 `watchTimeout/holdTimeout` 与审批/问答倒计时；前台可编辑问答原有接手机制保留。
+- 6 个 runtime 补丁目标文件源码未变（仅包版本号变化）；仍需按 rc.4 生成 pin 段并复验 6/6。
+
+## 阶段 0：分支与回滚锚
+
+```bash
+cd /root/gh187
+git status -sb
+git switch -c upgrade/v0.3.0-rc.4
+git tag -f pre-0.3.0-rc.4-rollback HEAD
+git push origin upgrade/v0.3.0-rc.4
+git push origin pre-0.3.0-rc.4-rollback
+```
+
+- 确认当前设备 vc204 可用（已装、关于页网络配置、rustup、诊断包手动化、固定端口静默均通过）。
+- 保留 vc204 APK 与 `runtime/patches/pins.json` 旧段，作为回滚锚。
+
+**验收点**：新分支与两个远端 ref 可见；工作区干净。
+
+## 阶段 1：rc.4 依赖与补丁预检（不改仓库以外的运行状态）
+
+1. **npm 元数据/依赖预检**：确认 `@deepseek-ai/dsh@0.3.0-rc.4` 存在、deps=98、Node 要求不变；按 build-runtime 同款平台环境安装到临时目录（`/root/rt-rc4/opt/dsh`）：
+
+```bash
+mkdir -p /root/rt-rc4/opt/dsh
+cd /root/rt-rc4/opt/dsh
+printf '{"name":"probe","private":true}\n' > package.json
+npm_config_registry=https://registry.npmjs.org \
+npm_config_platform=linux npm_config_os=linux npm_config_cpu=arm64 npm_config_arch=arm64 \
+npm install --omit=dev --ignore-scripts --no-audit --no-fund \
+  @deepseek-ai/dsh@0.3.0-rc.4
+```
+
+   - 记录包清单 diff：rc.2 389 → rc.4 预期仍389（9 个非 Android 可选包不应进入 arm64 树）；若出现 `dsh-cua-macos`/darwin/x64 包，检查 npm 过滤参数与 `verify.py`。
+   - 确认新增包均不要求额外 apt 库 / 不触发 `prune` 遗漏；`dsh-cua-windows` 仍按 rc.2 既有 Linux 可选包处理。
+
+2. **补丁锚点预检**：
+
+```bash
+cd /root/gh187
+python3 tools/runtime/make-patches.py --engine /root/rt-rc4/opt/dsh --version 0.3.0-rc.4 --check
+```
+
+   - 预期 6 个 `[WANT]`、0 FAIL（目标 JS 文件未变）。
+   - 生成正式 diff 与 `pins.json` 的 `0.3.0-rc.4` 段（保留旧段）：
+
+```bash
+python3 tools/runtime/make-patches.py --engine /root/rt-rc4/opt/dsh --version 0.3.0-rc.4
+python3 tools/runtime/apply-patches.py --prefix /root/rt-rc4/opt/dsh \
+  --dsh-version 0.3.0-rc.4 --patches runtime/patches --require-version
+python3 tools/runtime/apply-patches.py --prefix /root/rt-rc4/opt/dsh \
+  --dsh-version 0.3.0-rc.4 --patches runtime/patches --require-version --check
+node tools/check-engine-anchors.mjs /root/rt-rc4/opt/dsh
+```
+
+**验收点**：rc.4 pin 全6项写入；首次 apply 6/6 OK，再次 check 6/6 已应用；`check-engine-patch-marks.mjs` 必检 2/2。
+
+## 阶段 2：版本号、随包插件与文档同步
+
+1. **引擎/校验版本**
+   - `tools/engine-version.txt` → `0.3.0-rc.4`。
+   - `tools/verify-engine-upgrade.sh:190` 断言字符串 `0.3.0-rc.2` → `0.3.0-rc.4`（`version.sh --check` 会读这一行，必须同步）。
+   - `tools/app-version.txt` → `versionName=0.3.0-rc.4-1` / `versionCode=205`。
+   - `CHANGELOG.md` 顶部提前写 `## [0.3.0-rc.4-1] — 2026-12-19（vc205：引擎升级到 dsh 0.3.0-rc.4）` 与 `vc=205`；阶段 5 才补全正文。
+   - 运行 `sh tools/version.sh --check`，必须 `VERSION PASS`。
+
+2. **三个随包插件：兼容表 + 版本号 + tgz 一起抬**（`BundledPlugins.kt` 只在 `entry.version > prev.version` 时重装）
+   - `market-plugin/dsh-android-market/package.json`：`1.0.1 → 1.0.2`，`dshReleases` 增加 `"0.3.0-rc.4": "compatible"`。
+   - `agnes-multimodal-plugin/dsh-agnes-multimodal/package.json`：`1.0.1 → 1.0.2`，同上。
+   - `third_party/dsh-app-pet/package.json`：`1.0.4 → 1.0.5`，同上。
+   - 执行 `bash tools/build-bundled-plugins.sh` 重打三个 tgz 与 `manifest.json`，确认新文件名/sha256。
+   - 同步 `docs/agents/bundled-plugins.md` 等文档中的版本/文件名示例；旧 tgz 可保留（manifest 只指向新版本）。
+   - `mobile-ui` 默认不抬版本；仅当阶段 4 真机发现 `ui-approval`/`ui-user-questions`/`ui-tool` 样式或桥接需要改动时再 bump `1.1.0-257`（三处同源）。
+
+3. **文档/基线**
+   - 更新 `docs/plan/upgrade-0.3.0-rc.4-diff.zh.md`（如有新发现）、`docs/plan/smoke/README.md` 增加 rc.4 基线条目；工作区副本同步。
+
+**验收点**：`version.sh --check` PASS；三个 tgz manifest sha 匹配；`rg '0.3.0-rc.2' tools/engine-version.txt tools/verify-engine-upgrade.sh` 无残留。
+
+## 阶段 3：构建与构建期冒烟
+
+1. 提交阶段 1~2 改动并推送 `upgrade/v0.3.0-rc.4`。
+2. GitHub Actions 触发 `apk.yml`（`workflow_dispatch`，ref 分支，`assets_release` 留空/按仓库变量，`strict_assets=0`）。
+   - `runtime` job 用 `tools/engine-version.txt` 安装 rc.4 并重建 rootfs/manifest；确认 runtimeVersion 含 `dsh0.3.0-rc.4`。
+   - `assembleSystemDebug` job 过单测门禁并出 APK；记录 run id、artifact id、APK 大小/sha256。
+3. 下载 debug artifact，执行：
+
+```bash
+python3 tools/check-apk-assets.py <app-system-debug.apk>
+```
+
+   - 预期 20/20 齐备；`assets/mobile-ui.zip` 版本符合预期（默认 `1.1.0-256`）。
+4. 冒烟（`_smoke-repo-rc4` 或当前 smoke 机制，`STRICT_BUILD_PATCHES=1` 构建机口径）：
+   - `dsh --version` = `0.3.0-rc.4`；`dsh plugin --profile web list` 无 `skipping` / `incompatible`；
+   - `--dump-config`：含 `tool-registry-native` / `tool-registry-ptc` / `session-data-persisted`；无旧 `tool-executor` / `dsh-environment`；`ui-cua` 带非 darwin/win32 禁用表达式；`cua-runtime` 组在；
+   - 补丁：`apply-patches --check` 6/6；`check-engine-patch-marks` 2/2；`pins.json` 6 个补丁均有 rc.4 段；
+   - 新行为断言：chat preset 的 `allow: [web_search, web_fetch]` 与 `required: false` 生效；Bash 无 description 执行通过（可离线 mock 或最小 CLI 调用）；
+   - 记录 `OK/FAIL/SKIP`（基线预期与原 smoke 同量级，0 FAIL）。
+
+**验收点**：CI success；资产/冒烟全绿；APK 版本 `0.3.0-rc.4-1 (205)`。
+
+## 阶段 4：真机覆盖安装与回归
+
+1. 备份当前设备状态（vc204，rootfs/dev env 状态、profile 文件哈希），安装 vc205 debug APK 覆盖。
+2. 启动检查：
+   - app 日志 engine 版本 `0.3.0-rc.4`、mobile-ui 版本、三随包插件 state 变为 `1.0.2 / 1.0.2 / 1.0.5`（`bundled:true`）；
+   - `web/package.json` 依赖路径切到新 tgz；`rescue` 两文件哈希保持不变；无 invalid plugin / plugin skipping；
+   - 固定端口日志仍为「已有可用特权通道（shizuku），跳过固定端口探测」；无「固定端口未就绪」新增；
+   - 设置 → 关于 → 网络配置二级页可用；开发环境 rustup 状态保留（若状态丢失查 `env-state.json`/rootfs 覆盖）；
+   - 运行日志页无自动 pending/export；点「上传给开发者」仍现场生成诊断包到 export（网络失败保留本地）；
+3. 新功能/行为验证：
+   - Chat 模式：新会话工具列表只含 `web_search` / `web_fetch`，不再出现 CUA/Forge/工作树工具；无 `Current working directory` 上下文；Standard 模式工具列表不受影响；
+   - Bash：构造 `description` 缺失的 tool 调用可执行，终端卡片正常显示 command；
+   - CUA：Android 上 `ui-cua` 不激活、无 `computer-use` 工具/窗口预览；
+   - 审批/问答：若触达阻塞问题，确认倒计时/自动拒绝与前台问答原行为；至少回归现有提问卡片正常提交；
+   - 界面回归：手机设置页（`ui-user-questions`/`ui-approval`/`ui-tool` 改动的终端卡片与审批卡样式）无错位/白屏。
+4. 如果 mobile-ui CSS 桥接或终端卡片需要适配：改 `client.js`、三处版本同源 bump `1.1.0-257`，重跑 CI 与真机。
+
+**验收点**：以上条目全绿；任何 FAIL 回到对应阶段，不在真机上留半升级状态。
+
+## 阶段 5：发版文档与 prerelease
+
+1. 更新 `CHANGELOG.md`（rc.4-1 正文）、`README.md`/`README.en.md`、`docs/agents/release-checklist.md`、`docs/plan/progress.md`、本计划附录执行记录；工作区副本同步。
+2. 提交并推 `upgrade/v0.3.0-rc.4`；按 I22 用 GitHub API 建 prerelease `v0.3.0-rc.4-1`（不 `--clobber` 正式 tag），9 个资产：APK、`plugins-mobile-ui-<ver>.zip`、`runtime-chunks.json`、`manifest.json`、rootfs 总/分片、`SHA256SUMS.txt`；逐项核对大小与 digest。
+3. 记录回滚锚 `pre-0.3.0-rc.4-rollback`；真机未全部通过前不发正式版。
+
+## 风险与预置对策
+
+| 风险 | 对策 |
+|---|---|
+| `version.sh --check` 要求 CHANGELOG 最新标题=versionName、vc=versionCode，且解析 `verify-engine-upgrade.sh` 断言 | 阶段2一起改 `engine-version.txt`、`verify-engine-upgrade.sh`、`app-version.txt`、CHANGELOG 顶节；先跑 `version.sh --check` |
+| `BundledPlugins` 同版本不重装，老设备拿不到新 rc.4 兼容表/ tgz | 三插件兼容表与版本号同时抬，重打 manifest/tgz，真机查 state |
+| `apply-patches.py --require-version` 缺 rc.4 pin 会直接失败 | 阶段1先 `make-patches.py` 生成 rc.4 段，保留 rc.2 段，再 `apply-patches` 复验 |
+| 6 个补丁锚点虽然源码未变，但 npm 包可能换构建产物/minify 哈希 | 以临时 rc.4 包实跑 `make-patches --check` 为准；任何 FAIL 按锚点修复流程更新 `EngineManager` 常量再生成 |
+| rc.4 新增可选平台包导致 rootfs 体积/`verify.py` 拦截 | 阶段1用 linux/arm64 平台参数实测包清单；确认 darwin/x64 未进 rootfs；必要时在 build-runtime prune 规则补规则并复验 |
+| 误以为 CUA 默认开启影响 Android | `cua.patch.yml` 未改且平台禁用仍在；smoke 固定断言 `ui-cua` disabled 表达式 + `cua-runtime` |
+| Chat 工具收窄影响现有预设/手机 UI | 只对 chat preset 生效；验证 Standard/PTC 与 mobile-ui 预设选择器；必要时在文档/UI 提示 chat 仅 web 工具 |
+| 上游 `ui-approval`/`ui-user-questions`/`ui-tool` 改动触发 mobile-ui 样式/卡片兼容 | 阶段4专门检查终端卡片、审批/问答卡；必要时 bump mobile-ui `1.1.0-257` 并重跑 CI |
+| 升级覆盖 rootfs 导致 rustup/dev-env 状态或 LAN 开关异常 | 升级前记录 `env-state.json`、`shared_prefs`、rootfs 版本；升级后回归 rustup/LAN/诊断包/固定端口四项 vc203/204 修复 |
+| 发版资产/预发布打错 tag | 沿用 I22：手工 API 建 prerelease、先核对 tag 指向 commit `upgrade/v0.3.0-rc.4` 与资产 digest；不 `--clobber` |
+
+## 改动文件清单（执行时）
+
+```text
+tools/engine-version.txt
+tools/verify-engine-upgrade.sh
+tools/app-version.txt
+CHANGELOG.md
+runtime/patches/*.diff + pins.json（新增 rc.4 段）
+market-plugin/dsh-android-market/package.json + 新 tgz
+agnes-multimodal-plugin/dsh-agnes-multimodal/package.json + 新 tgz
+third_party/dsh-app-pet/package.json + 新 tgz
+app/src/main/assets/bundled-plugins/manifest.json
+docs/agents/bundled-plugins.md
+docs/plan/smoke/README.md
+docs/plan/upgrade-0.3.0-rc.4-plan.zh.md（执行记录）
+（如样式适配）mobile-ui-plugin/dsh-android-mobile/lib/client.js + package.json + tools/mobile-ui-version.txt + EngineManager.kt MOBILE_UI_VERSION
+```
