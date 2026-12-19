@@ -418,7 +418,8 @@ async function installGradle(item, say) {
 
 async function installRustup(item, say) {
   say('安装 rustup（写入 $HOME/.rustup 与 $HOME/.cargo，minimal profile）');
-  const script = path.join(PREFIX, 'tmp/rustup-init.sh');
+  // rootfs 的 /usr/tmp 不存在（prune 掉了）；/tmp 是 1777 且一定存在。
+  const script = '/tmp/rustup-init.sh';
   const r = await runStream(path.join(BIN, 'curl'), [
     '-sSf', 'https://sh.rustup.rs', '-o', script,
   ], say, 300000);
