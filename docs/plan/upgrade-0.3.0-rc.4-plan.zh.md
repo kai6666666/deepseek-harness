@@ -204,3 +204,10 @@ docs/plan/upgrade-0.3.0-rc.4-plan.zh.md（执行记录）
 - 阶段4：真机覆盖安装 vc205 成功；rootfs 分片替换完成；三随包插件 state 更新为 `1.0.2/1.0.2/1.0.5`（bundled:true）；`web/cordis.patch.yml`、`rescue` 两文件哈希不变，`web/package.json` 已切到新 tgz；`plugin list` 0 skipping/0 incompatible；无固定端口失败新增，`特权通道自愈：已有可用特权通道（shizuku），跳过固定端口探测` 正常；pending/export 为空；rootfs 内 Java/Gradle/uv 已按预期随旧 rootfs 移除，`$HOME/.rustup`、`.cargo` 保留；Android 仍禁用 CUA（dump-config 断言过）；`chat.patch.yml` 实测 `allow: [web_search, web_fetch]` / `required: false`；Bash 编译产物 `description` 校验已放宽。
 - 真机 smoke：**OK=16 / FAIL=0 / SKIP=1**（构建后域；补丁标记在阶段1临时引擎已验证 2/2）。
 - 阶段5 待主人真机实测确认后再发 `v0.3.0-rc.4-1` prerelease。
+
+## 追加修复：rc.4 下随包插件路由 503（vc206）
+- 真机 vc205 暴露：`dsh-android-market` 显示「读取市场目录失败：HTTP 503」、`dsh-agnes-multimodal` 显示「无法连接配置服务」。
+- 根因：两插件宿主半路由仍在调用 `connection.requestRejection(req)`；该 API 从 DSH 0.2.2-rc.2 起已由 `connection.admit(req)` / WebServer `auth:'required'` + `webserver/authorize` 取代（rc.4 `HostConnectionService` 无此方法，`typeof ... !== 'function'` 命中 fail-closed 503，且路由先经浏览器 cookie 成功准入，说明 WebServer 准入本身正常）。
+- 修复：移除插件内重复的旧 `connection.requestRejection` 准入函数与调用；路由统一依赖 WebServer 默认 `auth:'required'` 的 Host/Origin/Cookie 校验（并保留 GET/HEAD 方法限制与 payload/错误处理）。
+- 版本：market `1.0.2→1.0.3`、agnes `1.0.2→1.0.3`（app-pet 保持 `1.0.5`），重打 tgz+manifest；app `0.3.0-rc.4-1→0.3.0-rc.4-2 / vc206`。
+- CI run（vc206）成功；APK 215,061,214 B，sha256 `bb454e16beb766b0b82fb70ff8c34602c5ac5dff6587f541d0459931903826f4`；真机安装 vc206，bundled state 变为 market/agnes `1.0.3`，Agnes「多模态配置」正常加载内置免费号池（无错误），市场正常显示 19 个插件目录（无 503）。
