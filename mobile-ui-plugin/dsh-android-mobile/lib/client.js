@@ -4308,6 +4308,7 @@ history: "更新历史",
 empty: "暂无更新记录",
 allowPre: "允许预发布版",
 allowPreSub: "开启后检查更新会包含 prerelease 版本",
+network: "网络配置",
 netErr: "网络不可用或已被限流，请稍后重试",
 updated: "已更新，页面即将重载",
 self: "当前版本",
@@ -4347,6 +4348,7 @@ history: "Changelog",
 empty: "No releases yet",
 allowPre: "Include pre-releases",
 allowPreSub: "Check for updates will include prerelease builds",
+network: "Network settings",
 netErr: "Network unavailable or rate-limited, try again later",
 updated: "Updated, reloading…",
 self: "Current",
@@ -4676,13 +4678,13 @@ row("pre", "◐", t("allowPre"), t("allowPreSub"), () => {
 const v = !pre;
 setPre(v);
 try { localStorage.setItem("mp.about.pre", v ? "1" : "0"); } catch (err) {}
-}, sw, true)),
+}, sw, true),
+row("net", "📡", t("network"), "", () => setView("network"), chev, true)),
 e("div", { style: mpDs(MP_ABOUT_S.card, "card") },
 row("proj", "🌐", t("project"), MP_ABOUT_REPO, () => openUrl(MP_ABOUT_REPO), chev, false),
 row("star", "★", t("star"), "", () => openUrl(MP_ABOUT_REPO + "/stargazers"), chev, true),
 row("log", "🕘", t("changelog"), "", () => { setView("logs"); loadReleases(); }, chev, true),
 row("lic", "📄", t("licenses"), "", () => openUrl(MP_ABOUT_REPO + "/blob/main/LICENSE"), chev, true)),
-e(mpLanAccessCard),
 e("div", { style: mpDs(MP_ABOUT_S.card, "card") },
 row("contact", "✉", t("contact"), t("contactSub"), () => openUrl(MP_ABOUT_REPO + "/issues"), chev, false),
 row("dev", "👤", t("developer"), t("devName"), null, e("span", { style: MP_ABOUT_S.arrow }, ""), true)),
@@ -4715,8 +4717,11 @@ x.apk
 ? e("button", { type: "button", style: MP_ABOUT_S.btnPrimary, onClick: () => openUrl(x.apk.url) }, "⬇ " + t("download"))
 : e("button", { type: "button", style: { ...MP_ABOUT_S.btn, opacity: 0.5 }, disabled: true }, t("download"))))
 })));
-
-return view === "logs" ? logsView : mainView;
+const networkView = e("div", { style: MP_ABOUT_S.wrap },
+e("button", { type: "button", style: MP_ABOUT_S.back, onClick: () => setView("main") },
+e("span", {}, "‹"), e("span", {}, t("network"))),
+e(mpLanAccessCard));
+return view === "logs" ? logsView : (view === "network" ? networkView : mainView);
 }
 
 /** 注册「关于」分节（order 29：排在开发环境 27 / 运行日志 28 之后）。 */
