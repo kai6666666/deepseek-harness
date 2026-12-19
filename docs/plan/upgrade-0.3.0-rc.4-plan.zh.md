@@ -195,3 +195,12 @@ docs/plan/smoke/README.md
 docs/plan/upgrade-0.3.0-rc.4-plan.zh.md（执行记录）
 （如样式适配）mobile-ui-plugin/dsh-android-mobile/lib/client.js + package.json + tools/mobile-ui-version.txt + EngineManager.kt MOBILE_UI_VERSION
 ```
+
+## 执行记录（2026-12-19，阶段 0~4）
+- 分支：`upgrade/v0.3.0-rc.4`，回滚锚 `pre-0.3.0-rc.4-rollback` 均已推。
+- 阶段1：rc.4 目标包拉取实测（npm 依赖树 398 个 `@deepseek-ai/*`，比 rc.2 多 9 个可选非 Android 平台包；Android arm64 实际 rootfs 389 个，无平台包泄漏）；`check-engine-anchors` **5/5**；`make-patches --check` **6 个 `[WANT]`**；生成后 `apply-patches` **6/6**，`--check` **6/6 已应用**，`check-engine-patch-marks` 必检 **2/2**；`pins.json` 写入 6 个 `0.3.0-rc.4` 段并保留旧段。
+- 阶段2：`tools/engine-version.txt=0.3.0-rc.4`、`verify-engine-upgrade.sh` 断言同步、`app=0.3.0-rc.4-1 / vc205`、`version.sh --check PASS`；随包插件 `market 1.0.2 / agnes 1.0.2 / app-pet 1.0.5` + `dshReleases 0.3.0-rc.4`，tgz/manifest 已重打；mobile-ui 保持 `1.1.0-256`。
+- 阶段3：CI run `50465013510` **success**；APK `215,062,830 B`，sha256 `e00c4ef31bb7fd3163f3f65f2cb59ca8b6300bc8c56a8fddd5c34f9151dd2d4f`；`check-apk-assets.py` **20/20**；runtimeVersion `r1-arm64-v8a-dsh0.3.0-rc.4-node24.22.3-ubuntu24.04.5-264d4fb1ff80`。
+- 阶段4：真机覆盖安装 vc205 成功；rootfs 分片替换完成；三随包插件 state 更新为 `1.0.2/1.0.2/1.0.5`（bundled:true）；`web/cordis.patch.yml`、`rescue` 两文件哈希不变，`web/package.json` 已切到新 tgz；`plugin list` 0 skipping/0 incompatible；无固定端口失败新增，`特权通道自愈：已有可用特权通道（shizuku），跳过固定端口探测` 正常；pending/export 为空；rootfs 内 Java/Gradle/uv 已按预期随旧 rootfs 移除，`$HOME/.rustup`、`.cargo` 保留；Android 仍禁用 CUA（dump-config 断言过）；`chat.patch.yml` 实测 `allow: [web_search, web_fetch]` / `required: false`；Bash 编译产物 `description` 校验已放宽。
+- 真机 smoke：**OK=16 / FAIL=0 / SKIP=1**（构建后域；补丁标记在阶段1临时引擎已验证 2/2）。
+- 阶段5 待主人真机实测确认后再发 `v0.3.0-rc.4-1` prerelease。

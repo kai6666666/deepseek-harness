@@ -65,3 +65,11 @@ OK=16  FAIL=0  SKIP=1   退出码 0   （SKIP 只在 BOOTED=0 时是补丁标记
 ```
 - 新增 3 条 rc.2 CUA 断言：dump-config 含 `ui-cua` 平台禁用表达式、含 `cua-runtime` 组、rootfs 内 `dsh-cua` + `dsh-cua-windows` 包存在。
 
+
+## rc.4 上机绿跑基线（2026-12-19）
+```text
+OK=16  FAIL=0  SKIP=1   退出码 0   （构建后域：SKIP 为补丁标记；补丁标记已在临时引擎验证 2/2）
+```
+- `dump-config` 无 invalid plugin，含 `tool-registry-native` / `tool-registry-ptc` / `session-data-persisted`，`ui-cua` 平台禁用表达式与 `cua-runtime` 组仍在。
+- 6 个补丁 `pins.json` 均有 `0.3.0-rc.4` 段且 `apply-patches --check` 6/6；`plugin list` 0 skipping / 0 incompatible。
+- 新增行为已验证：chat preset 仅 `allow: [web_search, web_fetch]` 且 `required: false`；Bash 执行参数 `description` 可省略（模型 schema 仍 required）。
