@@ -76,7 +76,7 @@ AI 浏览器嵌入右侧栏面板（等 tab 栏就绪后显示）  ← 200ms 稳
 
 ### 安装
 
-直接下载最新正式版（**v0.3.0-rc.4**，versionName 0.3.0-rc.4-2 / vc206 / versionCode 206，引擎 dsh 0.3.0-rc.4，system 内核，arm64-v8a）：
+直接下载最新正式版（**v0.3.0-rc.4**，vc207 / versionCode 207，引擎 dsh 0.3.0-rc.4，system 内核，arm64-v8a）：
 
 | 包 | applicationId | 下载 |
 |---|---|---|
