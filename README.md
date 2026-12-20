@@ -76,11 +76,11 @@ AI 浏览器嵌入右侧栏面板（等 tab 栏就绪后显示）  ← 200ms 稳
 
 ### 安装
 
-直接下载最新正式版（**v0.3.0-rc.4**，vc207 / versionCode 207，引擎 dsh 0.3.0-rc.4，system 内核，arm64-v8a）：
+直接下载最新正式版（**v0.3.0-rc.4.1**，vc216 / versionCode 216，引擎 dsh 0.3.0-rc.4，system 内核，arm64-v8a）：
 
 | 包 | applicationId | 下载 |
 |---|---|---|
-| `dsh-android-0.3.0-rc.4-arm64.apk` | `com.dsh.android` | [点击下载](https://github.com/kai6666666/deepseek-harness/releases/download/v0.3.0-rc.4/dsh-android-0.3.0-rc.4-arm64.apk) |
+| `dsh-android-0.3.0-rc.4.1-arm64.apk` | `com.dsh.android` | [点击下载](https://github.com/kai6666666/deepseek-harness/releases/download/v0.3.0-rc.4.1/dsh-android-0.3.0-rc.4.1-arm64.apk) |
 
 其余版本与历史记录见 [Releases](https://github.com/kai6666666/deepseek-harness/releases)。
 

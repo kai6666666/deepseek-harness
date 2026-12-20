@@ -2771,3 +2771,11 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
 - ①b（vc212）：左抽屉 logoRow（deepseek HARNESS + ◫）对齐右上右栏按钮高度：实测 toggle cy=36 / rb cy=24（差12）→ mpSyncDrawerHeaderAlign → --mp-drawer-dy → logoRow translateY。
 - ②b（vc212）：任务浮层一律 position:fixed; left/right:10px（视口宽）——锚点在第1排时 left:0 会往右长出屏幕。
 - ③b（vc212）：normalizeVersion 补 python.pip/uv、rust.apt/rustup、ssh.sshpass/sshd；python.link 改跑 probe；python.venv probe 改打印版本号。
+
+## §4.57 v0.3.0-rc.4.1 / vc216（2026-12-20）：滑动手势回归收尾 + 插件页 tab 别名误认领（mobile-ui 1.1.0-273）
+- ① 左抽屉滑开单段动画：松手立刻 `__mpSetDrawerVisual(true)`（与汉堡按钮同路径）；并临时放行 `__mpSwipeClickBlock`（否则 `ob.click()` 合成 click 被自己的 capture 拦截器吃掉）
+- ② 右栏滑开单段：松手立刻 `rightCommit(true)`
+- ③ 右栏滑关单段：先摘 `mp-rside-drag` → `rightCommit(false)` → inline transform 保留 300ms 再清（面板留屏幕外，官方 children 在屏幕外收完）
+- ④ 无右栏页左滑不误开：`rightAvailable()` 只认 `getBoundingClientRect()` >4px 的「右侧边栏」按钮（0×0 隐藏按钮不算）
+- ⑤ 插件页 pageTabList：别名桥接分母 `Math.min`→`Math.max`（拒 wSkVaW→ujHpoa 误认领）+ pageTabList 兑底 CSS
+- 版本：app 0.3.0-rc.4.1 / vc216；mobile-ui 1.1.0-273；CI run 50625423754；Release v0.3.0-rc.4.1
