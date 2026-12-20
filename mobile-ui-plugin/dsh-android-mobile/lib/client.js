@@ -1497,6 +1497,17 @@ window.__ModuleLoader__.load({
 /* ①c vc213：插件页的 SegmentedTabs 被旧别名 wSkVaW_tabs 的官方 .tabs{display:flex} 劫成 flex（本该 grid 等分）→ 强制 grid。 */
 [data-mobile] [class*="pageTabList"] {
   display: grid !important;
+  gap: 0 !important;
+  padding-left: 0 !important;
+  margin-top: 0 !important;
+  align-items: stretch !important;
+}
+[data-mobile] [class*="pageTabList"] > [role="tab"] {
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 12px !important;
+  font-size: 14px !important;
+  line-height: 20px !important;
 }
 /* ③ 右侧栏「时间线」插件标题左对齐（官方 .timeline-panel-header 在窄栏里偏中）。 */
 [data-mobile] .timeline-panel-header {
@@ -3360,7 +3371,11 @@ let mpWantedOpen = false;
 				 *   · 真换 hash 时局部名几乎全在 ⇒ 接近 100% ⇒ 采纳
 				 */
 				const otherSize = Object.keys(cur[bestHash] || {}).length;
-				const denom = Math.min(locals.length, otherSize);
+				/* vc217：分母改成 max —— 旧集合大、新集合小（如 wSkVaW 16个名 → ujHpoa 3个名=indicator/tab/tabs）
+				   时，min 只用3作分母，命中 tab+tabs 就得 2/3=67% → 误认领，把 conversation 的
+				   .wSkVaW_tabs{display:flex;gap:16px 20px} / .wSkVaW_tab{min-height:35px;margin:-10px...}
+				   串到插件页的 SegmentedTabs 上（实测列宽 81→67、tab 30→35 高）。用 max 后 2/16=12.5% → 拒绝。 */
+				const denom = Math.max(locals.length, otherSize);
 				if (denom === 0 || hit / denom < 0.6) continue;
 				/* 该新 hash 若自身也在旧表里登记过（即它也是官方当前 hash），
 				 * 说明它属于另一个组件，不该被认领。 */
@@ -13564,12 +13579,16 @@ el.style.setProperty("max-height", "60vh", "important");
 			}, 240);
 			return;
 		}
+		/* vc217 ①：右栏滑右关闭只留一段动画：
+		   t=240 先 remove class 放行官方 children 的 transition → rightCommit(false) →
+		   inline transform 不动（panel 留在 translateX(100%) 屏幕外，官方 children 在屏幕外把收回走完）
+		   → 300ms 后才清 inline。旧流程同帧清掉 inline，panel 瞬间回 0 又被看到收一次。 */
 		rightTimer = setTimeout(function () {
+			if (el) el.classList.remove("mp-rside-drag");
 			rightCommit(false);
-			if (el) {
-				el.classList.remove("mp-rside-drag");
-				["transition", "transform"].forEach(function (k) { el.style.removeProperty(k); });
-			}
+			rightTimer = setTimeout(function () {
+				if (el) ["transition", "transform"].forEach(function (k) { el.style.removeProperty(k); });
+			}, 300);
 		}, 240);
 	}
 	/* vc216 ⑤：只有真的「看得见」的右侧边栏按钮（> 0 尺寸）才允许左滑开右栏。
