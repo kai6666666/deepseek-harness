@@ -378,6 +378,10 @@ window.__ModuleLoader__.load({
 [data-mobile] header[data-window-drag] {
   min-height: var(--mp-hdr-h, 0px) !important;
 }
+/* vc218 ①：整个顶部块（header）按 --mp-hdr-up 上/下移 →标题中心对齐右侧栏「开始」行（整页内容一起跟）。 */
+[data-mobile] header[data-window-drag] {
+  margin-top: var(--mp-hdr-up, 0px) !important;
+}
 
 /* ══ 修复 62：恢复标题下方的「当前模式 / Agent 预设」徽章（2026-10-03 反馈）═
    现象：手机端聊天页标题下方不再显示当前对话用的是哪个模式（预设名 +
@@ -4255,7 +4259,11 @@ mpWantedOpen = true;
 				const row = header && header.querySelector("[data-slot='conversation.session.header'] > div:first-child");
 				const cluster = row && row.querySelector(".wSkVaW_titleCluster");
 				const crumbs = cluster && cluster.querySelector(".wSkVaW_crumbs");
-				if (!row || !crumbs) return;
+				if (!row || !crumbs) {
+					/* vc218 ①：新会话/面板页没有 crumbs —— 清掉上一页遗留的 dy，否则 headerUtilities 会被错位下移。 */
+					if (root.style.getPropertyValue("--mp-hdr-btn-dy")) root.style.removeProperty("--mp-hdr-btn-dy");
+					return;
+				}
 				const rb = row.getBoundingClientRect();
 				const cb = crumbs.getBoundingClientRect();
 				if (rb.height < 1 || cb.height < 1) return;
@@ -4285,6 +4293,32 @@ mpWantedOpen = true;
 				const next = dy + "px";
 				if (root.style.getPropertyValue("--mp-drawer-dy") !== next) root.style.setProperty("--mp-drawer-dy", next);
 			}
+			/* vc218 ①：把「顶部标题+按钮」统一到右侧栏面板「开始」行的高度。
+			   T = 右侧栏 dockkit strip 底部 − 14（strip 高44、tab 28居中 → 中心 = bottom−14）——实测 24 CSS px。
+			   会话页量 .wSkVaW_crumbs 中心，面板页量 [class*=pageTitle] 中心，写 --mp-hdr-up → header margin-top。
+			   hero（两边都无）→ 清掉变量；设置页不受影响（不在 header 链里）。 */
+			var mpTopT = null;
+			function mpSyncTopUnify() {
+				const root = document.documentElement;
+				if (!root.hasAttribute("data-mobile")) { if (root.style.getPropertyValue("--mp-hdr-up")) root.style.removeProperty("--mp-hdr-up"); mpTopT = null; return; }
+				try {
+					const st = document.querySelector("[data-sidebar-right-panel] [data-dockkit-strip]");
+					if (st) { const sr = st.getBoundingClientRect(); if (sr.width > 0 && sr.height > 0) mpTopT = sr.bottom - 14; }
+				} catch (e) { /* 静默 */ }
+				if (mpTopT === null) return;
+				let el = null, target = null;
+				const crumbs = document.querySelector(".wSkVaW_crumbs");
+				if (crumbs && crumbs.getBoundingClientRect().height > 0.5) { el = crumbs; target = document.querySelector("header[data-window-drag]"); }
+				if (!el) { const pt = document.querySelector("[class*=centerCol] [class*=pageTitle]"); if (pt && pt.getBoundingClientRect().height > 0.5) { el = pt; target = document.querySelector("header[data-window-drag]"); } }
+				/* 注：自动化任务等页（pageHeading）暂未纳入 —— vc218 初版给它加负 margin 会过冲，回滚待另议。 */
+				if (!el || !target) { document.querySelectorAll("header[data-window-drag]").forEach(function (h) { if (h.style.getPropertyValue("margin-top")) h.style.removeProperty("margin-top"); }); return; }
+				const r = el.getBoundingClientRect();
+				const c = (r.top + r.bottom) / 2;
+				const cur = parseFloat(target.style.getPropertyValue("margin-top")) || 0;
+				const delta = mpTopT - c;
+				/* 用 inline important 写（CSS var 在面板页被官方 !important 压住过） */
+				if (Math.abs(delta) > 0.6) target.style.setProperty("margin-top", Math.round((cur + delta) * 100) / 100 + "px", "important");
+			}
 			// 修复 59：把 mpSyncHeaderCenter 合并到下一帧执行。
 			// MutationObserver 在 body 上以 subtree:true 观察，触发极频繁
 			// （每次消息流更新都会来一发）→ 同一帧内最多测一次，避免手机上
@@ -4303,6 +4337,7 @@ mpWantedOpen = true;
 					try { mpSyncHeaderHeight(); } catch (e) { /* 静默：纯外观，绝不影响功能 */ }
 					try { mpSyncHeaderBtnAlign(); } catch (e) { /* 静默：纯外观，绝不影响功能 */ }
 					try { mpSyncDrawerHeaderAlign(); } catch (e) { /* 静默：纯外观，绝不影响功能 */ }
+					try { mpSyncTopUnify(); } catch (e) { /* 静默：纯外观，绝不影响功能 */ }
 					try { mpSyncHeaderCenter(); } catch (e) { /* 静默：纯外观，绝不影响功能 */ }
 					// 修复 66：与上面两件事共用同一帧（零额外重排）
 					try { mpSyncFloatNavGap(); } catch (e) { /* 静默：纯外观，绝不影响功能 */ }
@@ -13236,10 +13271,17 @@ if (!window.__mpHeaderMenuTimer) {
       }, true);
     }
 
-    var rb = document.querySelector('[data-sidebar-right-expand], button[aria-label*="右侧边栏"]');
+    var rb = null;
+    (function () {
+      var cands = document.querySelectorAll('[data-sidebar-right-expand], button[aria-label*="右侧边栏"]');
+      for (var ci = 0; ci < cands.length; ci++) {
+        var cr = cands[ci].getBoundingClientRect();
+        if (cr.width > 4 && cr.height > 4) { rb = cands[ci]; break; }
+      }
+    })();
     if (rb && btn) {
       var rbr = rb.getBoundingClientRect();
-      if (rbr.height > 10 && rbr.top >= 0 && rbr.top < 120) {
+      if (rbr.height > 10 && rbr.top >= -24 && rbr.top < 120) {
         btn.style.setProperty('top', Math.round(rbr.top + (rbr.height - 28) / 2) + 'px', 'important');
       }
     }
@@ -13602,10 +13644,27 @@ el.style.setProperty("max-height", "60vh", "important");
 		}
 		return false;
 	}
+	/* vc218 ③：弹窗/横向可滚容器里的触摸不归手势管。设置页 tab 条是 overflow-x:auto，
+	   之前我们的 capture touchmove preventDefault 把它的原生横向滚动吃掉了 → tab 滑不动。 */
+	function mpSwipeBlocked(t) {
+		try {
+			if (!t || !t.closest) return false;
+			if (t.closest('[role="dialog"][aria-modal="true"], [data-shortcut-modal="settings"], [data-shortcut-modal="shortcut-edit"], [class*="VOzbGW_panel"], body > [class*="overlay"]')) return true;
+			var el = t;
+			while (el && el !== document.body) {
+				var cs = getComputedStyle(el);
+				if ((cs.overflowX === "auto" || cs.overflowX === "scroll") && el.scrollWidth > el.clientWidth + 1) return true;
+				el = el.parentElement;
+			}
+		} catch (e) { /* 静默 */ }
+		return false;
+	}
 	var st = null;
 	document.addEventListener("pointerdown", function (e) {
 		if (e.pointerType !== "touch" || !document.documentElement.hasAttribute("data-mobile")) return;
-		st = { x0: e.clientX, y0: e.clientY, lastX: e.clientX, t0: Date.now(), decided: false, abort: false, mode: null, p: 0 };
+		st = null;
+		if (mpSwipeBlocked(e.target)) return;
+		st = { x0: e.clientX, y0: e.clientY, lastX: e.clientX, t0: Date.now(), decided: false, abort: false, mode: null, p: 0, tgt: e.target };
 	}, true);
 	document.addEventListener("pointermove", function (e) {
 		if (!st || st.abort) return;
@@ -13613,6 +13672,7 @@ el.style.setProperty("max-height", "60vh", "important");
 		if (!st.decided) {
 			if (Math.abs(dy) > VSLOP && Math.abs(dy) > Math.abs(dx)) { st.abort = true; return; }
 			if (Math.abs(dx) < SLOP || Math.abs(dx) <= Math.abs(dy)) return;
+			if (mpSwipeBlocked(st.tgt) || mpSwipeBlocked(document.elementFromPoint(e.clientX, e.clientY))) { st.abort = true; return; }
 			st.decided = true;
 			st.lastX = e.clientX;
 			if (leftIsOpen()) { st.mode = "left"; st.p = 1; }
@@ -13676,4 +13736,32 @@ el.style.setProperty("max-height", "60vh", "important");
 			}
 		} catch (e) { /* 静默 */ }
 	}, 800);
+})();
+
+/* ══ vc218 ①临时探针 diagD：各页顶部行几何（按变化打点） ══ */
+(function () {
+if (window.__mpProbeD) return;
+window.__mpProbeD = 1;
+var T0 = performance.now();
+function lg(s) { try { console.log("diagD " + Math.round(performance.now() - T0) + " " + s); } catch (e) {} }
+function C(el) { if (!el) return "-"; var r = el.getBoundingClientRect(); return Math.round(r.top) + "/" + Math.round(r.bottom) + "/c" + Math.round((r.top + r.bottom) / 2) + " w" + Math.round(r.width); }
+function sig() {
+var root = document.documentElement;
+var cs = getComputedStyle(root);
+var head = document.querySelector("header[data-window-drag]");
+var crumbs = document.querySelector(".wSkVaW_crumbs");
+var lead = document.querySelector(".mp-lead-v5");
+var tab = document.querySelector("[data-sidebar-right-panel] [data-dockkit-tab]");
+var strip = document.querySelector("[data-sidebar-right-panel] [data-dockkit-strip]");
+var ph = document.querySelector("[class*=centerCol] [class*=pageHead]");
+var cc = document.querySelector("[class*=centerCol]");
+var rb = null, bs = document.querySelectorAll("button");
+for (var i = 0; i < bs.length; i++) { var r = bs[i].getBoundingClientRect(); if (r.width > 4 && r.height > 4 && (bs[i].getAttribute("aria-label") || "").indexOf("右侧边栏") >= 0) { rb = bs[i]; break; } }
+var rb0 = document.querySelector('button[aria-label*="右侧边栏"]');
+return "head=" + C(head) + " crumbs=" + C(crumbs) + " lead=" + C(lead) + " rbtn=" + C(rb) + " rbtn0=" + C(rb0) + " strip=" + C(strip) + " tab=" + C(tab) + " pageHead=" + C(ph) + " ccPad=" + (cc ? getComputedStyle(cc).paddingTop : "-") + " sys=" + cs.getPropertyValue("--dsh-android-system-top").trim() + " hdrH=" + cs.getPropertyValue("--mp-hdr-h").trim() + " bdy=" + cs.getPropertyValue("--mp-hdr-btn-dy").trim() + " ddy=" + cs.getPropertyValue("--mp-drawer-dy").trim() + " floatH=" + cs.getPropertyValue("--mp-float-nav-h").trim() + " up=" + cs.getPropertyValue("--mp-hdr-up").trim() + " ptHas=" + (document.querySelector("[class*=centerCol] [class*=pageTitle]") ? 1 : 0) + " mt=" + (head ? getComputedStyle(head).marginTop + "/" + getComputedStyle(head).position : "-")
++ " pts=" + (function(){var a=document.querySelectorAll("[class*=centerCol] [class*=pageTitle]");var o=[];for(var i=0;i<a.length&&i<4;i++){var r=a[i].getBoundingClientRect();o.push((a[i].className||"").slice(-24)+":"+Math.round(r.top)+"-"+Math.round(r.bottom));}return o.join("|");})()
++ " phkids=" + (function(){var ph=document.querySelector("[class*=centerCol] [class*=pageHead]");if(!ph)return "-";var o=[];for(var i=0;i<ph.children.length&&i<6;i++){var e=ph.children[i],r=e.getBoundingClientRect();o.push((e.tagName+"."+(e.className||"").slice(-18))+":"+Math.round(r.top)+"-"+Math.round(r.bottom));}return o.join("|");})() + " hero=" + ((document.body.innerText || "").indexOf("探索未至之境") >= 0 ? 1 : 0);
+}
+var last = "";
+setInterval(function () { try { var s = sig(); if (s !== last) { last = s; lg(s); } } catch (e) {} }, 700);
 })();
