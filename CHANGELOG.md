@@ -1,3 +1,15 @@
+## [0.3.0-rc.4.1] — 2026-12-20（vc216：滑动手势回归收尾 —— 开抽屉单段动画 / 右栏滑关单段 / 无右栏页左滑不误开 / 插件页 tab 别名误认领）
+vc=216
+### 移动端 UI（mobile-ui 1.1.0-273）
+- ① 滑开左抽屉只留一段动画：松手立刻 `__mpSetDrawerVisual(true)`（与汉堡按钮同一路径，geom 的 `left .22s` 从当前拖动位置补完）；并临时放行 `__mpSwipeClickBlock`（否则 `__mpSetDrawerVisual` 里的 `ob.click()` 合成 click 会被自己的 capture 拦截器吃掉）
+- ② 滑开右侧栏只留一段动画：松手立刻 `rightCommit(true)`（与点「打开右侧边栏」同路径）
+- ③ 滑右关右侧栏只留一段动画：先摘 `mp-rside-drag` 放行官方 children 的 transition → `rightCommit(false)` → **inline transform 保留**（面板留在 `translateX(100%)` 屏幕外，官方 children 在屏幕外收完）→ 300ms 后才清 inline；旧流程同帧清掉 inline，面板瞬间回 0 又被看到官方 children 再收一次
+- ④ 无右侧栏页面（插件 / 插件市场 / 自动化任务）左滑不再误开右栏：`rightAvailable()` 只认 `getBoundingClientRect()` 宽高 > 4 的「右侧边栏」按钮（这些页面 DOM 里有一个 0×0 的隐藏「收起右侧边栏」）→ 不再误设 `data-sidebar-right-open` → 左侧栏按钮不再消失
+- ⑤ 插件页 tab 条（已安装 / 插件市场 / 连接器 / 发现）时好时坏：CSSModule 别名桥接把旧 hash `wSkVaW` 误认领成 SegmentedTabs 的 `ujHpoa`（分母用 `Math.min` 16 vs 3 → 命中 tab+tabs 得 2/3=67% 过线）→ 把 `.wSkVaW_tabs{display:flex;gap:16px 20px}` / `.wSkVaW_tab{min-height:35px;margin:-10px…}` 串到插件页 tab 上（实测列宽 81→67、tab 30→35、条高 34→29）；分母改 `Math.max`（2/16=12.5% → 拒绝）+ `pageTabList` 兜底 CSS（gap 0 / min-height 0 / padding 0 12px / fs 14 / lh 20）
+### 版本
+- app `0.3.0-rc.4.1` / vc216；mobile-ui `1.1.0-273`（三处同源）
+---
+
 ## [0.3.0-rc.4-10] — 2026-12-20（vc215：滑动手势修正 —— 去双动画 / 遮罩透明 / 无右栏页面左滑不劫持）
 vc=215
 ### 移动端 UI（mobile-ui 1.1.0-260）
