@@ -13511,15 +13511,32 @@ el.style.setProperty("max-height", "60vh", "important");
 	}
 	function endLeft(open) {
 		var c = qCol(); if (!c) return;
-		c.style.setProperty("transition", "left .22s cubic-bezier(.2,.8,.2,1)", "important");
-		c.style.setProperty("left", open ? "0px" : (-TRAVEL) + "px", "important");
 		clearTimeout(leftTimer);
+		if (open) {
+			/* vc216 ②：与汉堡按钮同一条路 —— 松手立刻 __mpSetDrawerVisual(true)。
+			   mpApplySidebarGeom 会把 transition 写成 left .22s 并把 left 写到 0；
+			   浏览器从「当前拖动的 inline left」补完这一下动画（唯一一段）。
+			   官方 toggle 也在 t=0 同时触发（和按钮开抽屉一样），不再在动画结束后再来第二下。 */
+			/* vc216 的关键：__mpSetDrawerVisual(true) 会立刻 ob.click() 去点官方 toggle，
+			   而 finish() 刚把 __mpSwipeClickBlock=1 —— 我们的 capture click 拦截器会把那次合成 click 吃掉！
+			   所以先临时放行、调完再恢复（click 是同步派发的，只放行这一次合成的）。 */
+			var _blk = window.__mpSwipeClickBlock;
+			window.__mpSwipeClickBlock = 0;
+			try {
+				if (typeof window.__mpSetDrawerVisual === "function") window.__mpSetDrawerVisual(true);
+				else { c.classList.add("mp-drawer-open"); c.style.setProperty("transition", "left .22s var(--ds-ease-in-out, ease)", "important"); c.style.setProperty("left", "0px", "important"); }
+			} catch (e) { /* 静默 */ }
+			window.__mpSwipeClickBlock = _blk;
+			return;
+		}
+		/* 关闭：自家滑出动画，240ms 后 __mpSetDrawerVisual(false) 收尾（不提前调，否则 geom 的 transition:none 会把动画掐掉）。 */
+		c.style.setProperty("transition", "left .22s cubic-bezier(.2,.8,.2,1)", "important");
+		c.style.setProperty("left", (-TRAVEL) + "px", "important");
 		leftTimer = setTimeout(function () {
 			try {
-				if (typeof window.__mpSetDrawerVisual === "function") window.__mpSetDrawerVisual(!!open);
-				else c.classList.toggle("mp-drawer-open", !!open);
+				if (typeof window.__mpSetDrawerVisual === "function") window.__mpSetDrawerVisual(false);
+				else c.classList.remove("mp-drawer-open");
 			} catch (e) { /* 静默 */ }
-			/* vc215：不 removeProperty —— __mpSetDrawerVisual 已把 left/transition/visibility/opacity/pointer-events 写成同值；先清会跳回默认再被拉回 → 第二次动画。 */
 		}, 240);
 	}
 	function applyRight(p) {
@@ -13535,13 +13552,36 @@ el.style.setProperty("max-height", "60vh", "important");
 			el.style.setProperty("transform", "translateX(" + (open ? 0 : 100) + "%)", "important");
 		}
 		clearTimeout(rightTimer);
+		if (open) {
+			/* vc216 ②（右栏）：和点「打开右侧边栏」一样，松手就 rightCommit（官方 data-sidebar-right-open 在 t=0 到位）；
+			   我们的 transform 动画同时走完，类/inline 等动画结束再清 → 只有这一下。 */
+			rightCommit(true);
+			rightTimer = setTimeout(function () {
+				if (el) {
+					el.classList.remove("mp-rside-drag");
+					["transition", "transform"].forEach(function (k) { el.style.removeProperty(k); });
+				}
+			}, 240);
+			return;
+		}
 		rightTimer = setTimeout(function () {
-			rightCommit(open);
+			rightCommit(false);
 			if (el) {
 				el.classList.remove("mp-rside-drag");
 				["transition", "transform"].forEach(function (k) { el.style.removeProperty(k); });
 			}
 		}, 240);
+	}
+	/* vc216 ⑤：只有真的「看得见」的右侧边栏按钮（> 0 尺寸）才允许左滑开右栏。
+	   插件/插件市场/自动化任务页也有一个 0x0 的「收起右侧边栏」隐藏按钮在 DOM 里，
+	   旧判据 querySelector 判真 → 误开右栏 → data-sidebar-right-open → mp-lead-v5 被隐藏（左侧栏按钮消失）。 */
+	function rightAvailable() {
+		var list = document.querySelectorAll('button[aria-label*="右侧边栏"]');
+		for (var i = 0; i < list.length; i++) {
+			var r = list[i].getBoundingClientRect();
+			if (r.width > 4 && r.height > 4) return true;
+		}
+		return false;
 	}
 	var st = null;
 	document.addEventListener("pointerdown", function (e) {
@@ -13560,7 +13600,7 @@ el.style.setProperty("max-height", "60vh", "important");
 			else if (rightIsOpen()) { st.mode = "right"; st.p = 1; }
 			else if (dx > 0) { st.mode = "left"; st.p = 0; }
 			else {
-				if (!document.querySelector('button[aria-label*="右侧边栏"]')) { st.abort = true; return; }
+				if (!rightAvailable()) { st.abort = true; return; }
 				st.mode = "right"; st.p = 0;
 			}
 		}
