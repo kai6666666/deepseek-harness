@@ -4309,8 +4309,8 @@ mpWantedOpen = true;
 				let el = null, target = null;
 				const crumbs = document.querySelector(".wSkVaW_crumbs");
 				if (crumbs && crumbs.getBoundingClientRect().height > 0.5) { el = crumbs; target = document.querySelector("header[data-window-drag]"); }
-				if (!el) { const pt = document.querySelector("[class*=centerCol] [class*=pageTitle]"); if (pt && pt.getBoundingClientRect().height > 0.5) { el = pt; target = document.querySelector("header[data-window-drag]"); } }
-				/* 注：自动化任务等页（pageHeading）暂未纳入 —— vc218 初版给它加负 margin 会过冲，回滚待另议。 */
+				/* vc218b（主人定）：面板页（插件/插件市场/自动化/任务看板/智能体）不再上移、维持原状。
+				   只保留会话页 crumbs 这一支（把会话顶部行对齐到右栏开始行）。 */
 				if (!el || !target) { document.querySelectorAll("header[data-window-drag]").forEach(function (h) { if (h.style.getPropertyValue("margin-top")) h.style.removeProperty("margin-top"); }); return; }
 				const r = el.getBoundingClientRect();
 				const c = (r.top + r.bottom) / 2;
@@ -13649,13 +13649,13 @@ el.style.setProperty("max-height", "60vh", "important");
 	function mpSwipeBlocked(t) {
 		try {
 			if (!t || !t.closest) return false;
-			if (t.closest('[role="dialog"][aria-modal="true"], [data-shortcut-modal="settings"], [data-shortcut-modal="shortcut-edit"], [class*="VOzbGW_panel"], body > [class*="overlay"]')) return true;
-			var el = t;
-			while (el && el !== document.body) {
-				var cs = getComputedStyle(el);
-				if ((cs.overflowX === "auto" || cs.overflowX === "scroll") && el.scrollWidth > el.clientWidth + 1) return true;
-				el = el.parentElement;
-			}
+			/* 设置/快捷编辑弹窗 → 不抢（tab 条原生横滑已实测）。 */
+			if (t.closest('[data-shortcut-modal="settings"], [data-shortcut-modal="shortcut-edit"], [class*="VOzbGW_panel"]')) return true;
+			/* ⚠️ 左侧栏抽屉的根 .hHd-Xa_root 本身就带 role=dialog aria-modal=true（实测 diagE：DIV.hHd-Xa_root hHd-Xa_quietBars role=dialog）——
+			   它不算弹窗！以前把它一起 block 了 → 抽屉开着时滑不动=滑关失效（vc218b ③）。 */
+			var dlg = t.closest('[role="dialog"][aria-modal="true"]');
+			if (dlg) return !dlg.closest("[class*=sidebarCol]");
+			if (t.closest('body > [class*="overlay"]')) return true;
 		} catch (e) { /* 静默 */ }
 		return false;
 	}
@@ -13736,32 +13736,4 @@ el.style.setProperty("max-height", "60vh", "important");
 			}
 		} catch (e) { /* 静默 */ }
 	}, 800);
-})();
-
-/* ══ vc218 ①临时探针 diagD：各页顶部行几何（按变化打点） ══ */
-(function () {
-if (window.__mpProbeD) return;
-window.__mpProbeD = 1;
-var T0 = performance.now();
-function lg(s) { try { console.log("diagD " + Math.round(performance.now() - T0) + " " + s); } catch (e) {} }
-function C(el) { if (!el) return "-"; var r = el.getBoundingClientRect(); return Math.round(r.top) + "/" + Math.round(r.bottom) + "/c" + Math.round((r.top + r.bottom) / 2) + " w" + Math.round(r.width); }
-function sig() {
-var root = document.documentElement;
-var cs = getComputedStyle(root);
-var head = document.querySelector("header[data-window-drag]");
-var crumbs = document.querySelector(".wSkVaW_crumbs");
-var lead = document.querySelector(".mp-lead-v5");
-var tab = document.querySelector("[data-sidebar-right-panel] [data-dockkit-tab]");
-var strip = document.querySelector("[data-sidebar-right-panel] [data-dockkit-strip]");
-var ph = document.querySelector("[class*=centerCol] [class*=pageHead]");
-var cc = document.querySelector("[class*=centerCol]");
-var rb = null, bs = document.querySelectorAll("button");
-for (var i = 0; i < bs.length; i++) { var r = bs[i].getBoundingClientRect(); if (r.width > 4 && r.height > 4 && (bs[i].getAttribute("aria-label") || "").indexOf("右侧边栏") >= 0) { rb = bs[i]; break; } }
-var rb0 = document.querySelector('button[aria-label*="右侧边栏"]');
-return "head=" + C(head) + " crumbs=" + C(crumbs) + " lead=" + C(lead) + " rbtn=" + C(rb) + " rbtn0=" + C(rb0) + " strip=" + C(strip) + " tab=" + C(tab) + " pageHead=" + C(ph) + " ccPad=" + (cc ? getComputedStyle(cc).paddingTop : "-") + " sys=" + cs.getPropertyValue("--dsh-android-system-top").trim() + " hdrH=" + cs.getPropertyValue("--mp-hdr-h").trim() + " bdy=" + cs.getPropertyValue("--mp-hdr-btn-dy").trim() + " ddy=" + cs.getPropertyValue("--mp-drawer-dy").trim() + " floatH=" + cs.getPropertyValue("--mp-float-nav-h").trim() + " up=" + cs.getPropertyValue("--mp-hdr-up").trim() + " ptHas=" + (document.querySelector("[class*=centerCol] [class*=pageTitle]") ? 1 : 0) + " mt=" + (head ? getComputedStyle(head).marginTop + "/" + getComputedStyle(head).position : "-")
-+ " pts=" + (function(){var a=document.querySelectorAll("[class*=centerCol] [class*=pageTitle]");var o=[];for(var i=0;i<a.length&&i<4;i++){var r=a[i].getBoundingClientRect();o.push((a[i].className||"").slice(-24)+":"+Math.round(r.top)+"-"+Math.round(r.bottom));}return o.join("|");})()
-+ " phkids=" + (function(){var ph=document.querySelector("[class*=centerCol] [class*=pageHead]");if(!ph)return "-";var o=[];for(var i=0;i<ph.children.length&&i<6;i++){var e=ph.children[i],r=e.getBoundingClientRect();o.push((e.tagName+"."+(e.className||"").slice(-18))+":"+Math.round(r.top)+"-"+Math.round(r.bottom));}return o.join("|");})() + " hero=" + ((document.body.innerText || "").indexOf("探索未至之境") >= 0 ? 1 : 0);
-}
-var last = "";
-setInterval(function () { try { var s = sig(); if (s !== last) { last = s; lg(s); } } catch (e) {} }, 700);
 })();
