@@ -49,6 +49,7 @@ $env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-17.0.19.10-hotspot"
 会互斥**（共用 applicationId、签名不同）—— 换装要先卸载 ⇒ 数据全丢，自用机保持 debug 不动。
 
 **debug 是自用包、release 是发给别人的包，两把钥匙互相独立。**
+> ⚠️ **2026-12-21 起**：`apk.yml` 的 release 变体改用仓库 `tools/dsh-debug.keystore`（`44:21:71:74…`）签名，与 debug 同钥匙 → Release APK 可直接覆盖安装（此前用 secrets 的 `release.keystore` `79:D0:DA:B6…` 会撞 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`）。
 
 - 签名凭据是仓库根的 `keystore.properties`（指向 `dsh-release.jks`），
   **两者都不入库**（`.gitignore` 已覆盖），`app/build.gradle.kts` 读它配

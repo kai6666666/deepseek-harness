@@ -2795,3 +2795,9 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
 - ③ 左抽屉滑关：抽屉根 `.hHd-Xa_root` 自带 `role=dialog aria-modal=true` 被误当弹窗 block → dialog 在 sidebarCol 内不算弹窗（设置/快捷弹窗仍挡）
 - 探针 diagD / diagE 已移除
 - 版本：app 0.3.0-rc.4.2 / vc217；mobile-ui 1.1.0-283（三处同源）；CI run 50728262363 success（artifact dsh-system-debug 17407223966 / 214070520 B）；真机装 vc217（dumpsys versionName 0.3.0-rc.4.2 / versionCode 217，mobile_ui 1.1.0-283）；Release v0.3.0-rc.4.2
+## §4.59 v0.3.0-rc.4.2 重发：release 签名对齐（可覆盖安装）+ Release 只留 APK（2026-12-21）
+- ① 签名不一致根因：Release APK 用 secrets 的 release.keystore（`79:D0:DA:B6…`）签，而真机/在线装的是 `tools/dsh-debug.keystore`（`44:21:71:74…`）签的包 → `INSTALL_FAILED_UPDATE_INCOMPATIBLE`
+- 修法：`apk.yml`「注入发行签名」step 改写成 `keystore.properties` → `storeFile=tools/dsh-debug.keystore` / `androiddebugkey` / `android`，release 变体与 debug 同一把钥匙
+- 重构建：CI run 50734132006 success（artifact `dsh-system-release` 17409609650 / 214,054,881 B）；下载产物 `cmd package install -r` 覆盖真机 **Success**（同签名 `6d0f42e2`，vc217）
+- ② Release 只留 APK：删除其余 8 项资产（manifest.json / plugins-mobile-ui zip / rootfs ×4 / runtime-chunks.json / SHA256SUMS.txt）
+- tag `v0.3.0-rc.4.2` 随 main 新 HEAD 前移
