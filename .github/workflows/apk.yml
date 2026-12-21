@@ -270,20 +270,16 @@ jobs:
       - name: 生成无线调试 adb 工具链（S5）
         run: bash tools/build-adb-wireless.sh
 
-      - name: 注入发行签名（release 变体）
-        env:
-          KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
-          KS_PW: ${{ secrets.KEYSTORE_PASSWORD }}
-          KS_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KS_KEYPW: ${{ secrets.KEY_PASSWORD }}
+      - name: 注入发行签名（release 变体 → 与 debug 同一把仓库固定 keystore）
+        # 为什么不用 secrets 的 release.keystore（79:D0:DA:B6…）：
+        #  真机已装的是 tools/dsh-debug.keystore（44:21:71:74…）签的包，两把钥匙互斥 →
+        #  从 Release 页下载的 APK 覆盖安装撞 INSTALL_FAILED_UPDATE_INCOMPATIBLE。
+        #  统一用仓库内固定 keystore（与 assembleDebug 同源）→ Release APK 可直接覆盖安装。
         run: |
           set -e
-          [ -n "$KS_B64" ] || { echo '::error::KEYSTORE_BASE64 缺失'; exit 1; }
-          echo "$KS_B64" | base64 -d > "$GITHUB_WORKSPACE/release.keystore"
-          { echo "storeFile=release.keystore"; echo "storePassword=$KS_PW"; echo "keyAlias=$KS_ALIAS"; echo "keyPassword=$KS_KEYPW"; } > keystore.properties
+          { echo "storeFile=tools/dsh-debug.keystore"; echo "storePassword=android"; echo "keyAlias=androiddebugkey"; echo "keyPassword=android"; } > keystore.properties
           sed -n '1,4p' keystore.properties | sed 's/Password=.*/Password=***/'
-          keytool -list -v -keystore release.keystore -storepass "$KS_PW" | grep -E 'SHA256:|Alias name:' | head -4
-
+          keytool -list -v -keystore tools/dsh-debug.keystore -storepass android | grep -E 'SHA256:|Alias name:' | head -4
       - name: 构建 APK
         run: |
           bash ./gradlew :app:assembleSystemDebug --console=plain --stacktrace
