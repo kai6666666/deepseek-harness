@@ -2457,6 +2457,15 @@ class EngineManager private constructor(private val context: Context) {
 
         try {
             root.mkdirs()
+            // vc218④ 迁移（仅版本戳不一致时跑一次）：旧 zip 多打了一层 skills/ 且混进 README.md，
+            // 老设备残留 $DSH_HOME/skills/README.md（被技能浏览器当 skill 读→缺少 YAML frontmatter）
+            // 与 $DSH_HOME/skills/skills/<name>/SKILL.md（多套一层，PRESET_SKILL_NAMES 删不到）。
+            runCatching {
+                val nested = File(root, "skills")
+                if (nested.isDirectory) nested.deleteRecursively()
+                val readme = File(root, "README.md")
+                if (readme.isFile && readme.readText(Charsets.UTF_8).startsWith("# dsh-preset-skills")) readme.delete()
+            }
             for (name in PRESET_SKILL_NAMES) File(root, name).deleteRecursively()
             java.util.zip.ZipInputStream(context.assets.open(PRESET_SKILLS_ASSET).buffered()).use { zis ->
                 var entry = zis.nextEntry
@@ -7654,7 +7663,7 @@ class EngineManager private constructor(private val context: Context) {
         private const val PRESET_SKILLS_ASSET = "preset-skills.zip"
 
         /** 内容版本戳：改了 `preset-skills.zip` 里任何东西都必须改这里。 */
-        private const val PRESET_SKILLS_VERSION = "1.0.0-3"
+        private const val PRESET_SKILLS_VERSION = "1.0.0-4"
         private const val PRESET_SKILLS_STAMP = ".preset_skills_version"
 
         /**
@@ -8538,7 +8547,7 @@ class EngineManager private constructor(private val context: Context) {
           *      （99 → 100 / 33 → 34），否则会回退，设备上静默跑回没有这张卡的旧 UI。
           *      ⚠️ 两个戳都 bump（本常量 99 → 100，-CompatVersion 33 → 34）。
           */
-        private const val MOBILE_UI_VERSION = "1.1.0-283"
+        private const val MOBILE_UI_VERSION = "1.1.0-284"
         private const val MOBILE_UI_STAMP = ".mobile_ui_version"
 
         // ── 出厂默认设置 ─────────────────────────────────────────────

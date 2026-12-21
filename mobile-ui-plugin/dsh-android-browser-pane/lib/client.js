@@ -39,6 +39,28 @@ window.__ModuleLoader__.load({
 		const TAB_KIND = "android-ai-browser";
 
 		/**
+		 * vc218②：右侧栏「AI 浏览器」引导页图标。
+		 * 官方 sidebarRightTabs 的 guide 条目 = { order, title(), description?(), icon? }；
+		 * 官方那几个入口（文件 / 侧边对话 / Git / 线索收集）都传了 primitives 的 Artwork 组件，
+		 * 我们此前没传 icon → 右侧栏开始页「AI 浏览器」那一格图标空白。
+		 * 自绘同尺寸（size 默认 36）SVG：浏览器窗口 + 地球经纬，不依赖额外模块。
+		 */
+		function AiBrowserArtwork(props) {
+			const React = require("react");
+			const size = (props && props.size) || 36;
+			return React.createElement(
+				"svg",
+				{ width: size, height: size, viewBox: "0 0 36 36", fill: "none", "aria-hidden": "true", style: { display: "block", color: "currentColor" } },
+				React.createElement("rect", { x: 4, y: 6, width: 28, height: 24, rx: 5, stroke: "currentColor", strokeWidth: 1.6 }),
+				React.createElement("path", { d: "M4 12.5h28", stroke: "currentColor", strokeWidth: 1.4, opacity: 0.55 }),
+				React.createElement("circle", { cx: 9, cy: 9.3, r: 0.9, fill: "currentColor", opacity: 0.55 }),
+				React.createElement("circle", { cx: 12.4, cy: 9.3, r: 0.9, fill: "currentColor", opacity: 0.55 }),
+				React.createElement("circle", { cx: 18, cy: 20, r: 5.2, stroke: "currentColor", strokeWidth: 1.4 }),
+				React.createElement("path", { d: "M12.9 20h10.2M18 14.9c2.4 1.6 2.4 8.6 0 10.2M18 14.9c-2.4 1.6-2.4 8.6 0 10.2", stroke: "currentColor", strokeWidth: 1.2, opacity: 0.7 }),
+			);
+		}
+
+		/**
 		 * 调原生打开 AI 浏览器。
 		 *
 		 * @returns {boolean} 桥不存在时 false（旧 APK / 白名单漏了）。
@@ -522,6 +544,7 @@ window.__ModuleLoader__.load({
 							order: 1,
 							title: () => "AI 浏览器",
 							description: () => "用手机上的真浏览器上网，AI 可操作",
+							icon: AiBrowserArtwork,
 						}],
 					}), "dsh-android-browser-pane: tab 类型");
 

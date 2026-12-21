@@ -1501,6 +1501,10 @@ window.__ModuleLoader__.load({
 /* ①c vc213：插件页的 SegmentedTabs 被旧别名 wSkVaW_tabs 的官方 .tabs{display:flex} 劫成 flex（本该 grid 等分）→ 强制 grid。 */
 [data-mobile] [class*="pageTabList"] {
   display: grid !important;
+  /* vc218①：≥5 个 tab（装上 dsh-open-market 多了「开放市场」）时 auto 列宽把 4 个汉字挤成两行 →
+     强制等分列（column flow + minmax(0,1fr)），tab 不换行，≥5 个时收紧 padding/字号。 */
+  grid-auto-flow: column !important;
+  grid-auto-columns: minmax(0, 1fr) !important;
   gap: 0 !important;
   padding-left: 0 !important;
   margin-top: 0 !important;
@@ -1508,10 +1512,22 @@ window.__ModuleLoader__.load({
 }
 [data-mobile] [class*="pageTabList"] > [role="tab"] {
   min-height: 0 !important;
+  min-width: 0 !important;
   margin: 0 !important;
   padding: 0 12px !important;
   font-size: 14px !important;
   line-height: 20px !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  box-sizing: border-box !important;
+}
+[data-mobile] [class*="pageTabList"]:has(> [role="tab"]:nth-child(5)) > [role="tab"] {
+  padding: 0 4px !important;
+  font-size: 13px !important;
 }
 /* ③ 右侧栏「时间线」插件标题左对齐（官方 .timeline-panel-header 在窄栏里偏中）。 */
 [data-mobile] .timeline-panel-header {

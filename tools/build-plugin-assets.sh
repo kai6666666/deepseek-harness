@@ -56,10 +56,15 @@ for pair in "${PAIRS[@]}"; do
 
   rm -f "$out"
 
-  python3 - "$src" "$out" "$name" <<'PY'
+  python3 - "$src" "$out" "$name" "$MODE" <<'PY'
 import os, sys, zipfile
 
-src, out, name = sys.argv[1], sys.argv[2], sys.argv[3]
+src, out, name, mode = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+# vc218④：preset-skills 只打 skills/ 下的子目录（剥掉前置的 skills/）并排除 README.md ——
+# 否则 zip 里会出现 README.md（解到 $DSH_HOME/skills/README.md → 被技能浏览器当 skill 读 →
+# 「缺少完整 YAML frontmatter」）与 skills/<name>/SKILL.md（多套一层，PRESET_SKILL_NAMES 对不上）。
+if mode == 'data':
+    src = os.path.join(src, 'skills')
 SKIP = {'node_modules', '.git', '.github', 'test', 'tests', '__tests__'}
 n = 0
 with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
