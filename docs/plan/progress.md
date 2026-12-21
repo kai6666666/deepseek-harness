@@ -2779,3 +2779,11 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
 - ④ 无右栏页左滑不误开：`rightAvailable()` 只认 `getBoundingClientRect()` >4px 的「右侧边栏」按钮（0×0 隐藏按钮不算）
 - ⑤ 插件页 pageTabList：别名桥接分母 `Math.min`→`Math.max`（拒 wSkVaW→ujHpoa 误认领）+ pageTabList 兑底 CSS
 - 版本：app 0.3.0-rc.4.1 / vc216；mobile-ui 1.1.0-273；CI run 50625423754；Release v0.3.0-rc.4.1
+## §4.58 v0.3.0-rc.4.2 / vc217（2026-12-21）：会话顶部行对齐右栏开始行 / 面板页维持原状 / 设置页 tab 横滑 / 左抽屉滑关恢复（mobile-ui 1.1.0-283）
+- ① 会话页顶部行对齐：`mpSyncTopUnify()` 量右栏 `[data-dockkit-strip]` 底部 − 14（≈24 CSS）→ 只对 `.wSkVaW_crumbs` 分支写 `header[data-window-drag]` 的 inline `margin-top !important`（crumbs 中心 30→24）；无 crumbs 时清 `--mp-hdr-btn-dy` 与 inline margin-top
+- ①b 面板页（插件 / 插件市场 / 自动化 / 任务看板 / 智能体）保持原状：删除 `pageTitle` 分支（vc280 的 −52.31px 会把插件页标题整块裁掉）
+- ①c `ensureBtn()` 只选 rect 宽高 >4 的「右侧边栏」按钮（0×0 隐藏按钮不算）
+- ② 设置页 tab 横滑：新增 `mpSwipeBlocked(t)`，pointerdown + decide 双点判，命中弹窗（settings / shortcut-edit / VOzbGW_panel / body>overlay）→ abort 不抢手势
+- ③ 左抽屉滑关：抽屉根 `.hHd-Xa_root` 自带 `role=dialog aria-modal=true` 被误当弹窗 block → dialog 在 sidebarCol 内不算弹窗（设置/快捷弹窗仍挡）
+- 探针 diagD / diagE 已移除
+- 版本：app 0.3.0-rc.4.2 / vc217；mobile-ui 1.1.0-283（三处同源）；CI run 50728262363 success（artifact dsh-system-debug 17407223966 / 214070520 B）；真机装 vc217（dumpsys versionName 0.3.0-rc.4.2 / versionCode 217，mobile_ui 1.1.0-283）；Release v0.3.0-rc.4.2
