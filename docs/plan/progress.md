@@ -2807,3 +2807,6 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
 - ④ `build-plugin-assets.sh` preset-skills 只打 `skills/` 子目录（entry = `dsh-mobile-theme/SKILL.md` / `dsh-desktop-pet/SKILL.md`，不含 README）；`PRESET_SKILLS_VERSION` `1.0.0-3`→`1.0.0-4` + 迁移清理 `$DSH_HOME/skills/skills` 与 `# dsh-preset-skills` README；真机还原旧错位态 → 新 APK 启动后 stamp=1.0.0-4、两 SKILL.md 归位、README/嵌套目录已消失
 - ③ dsh-app-pet 无 skills，无需改动
 - 验证：分支 `fix/plugins-panel-tabs-icon-skills`（ceb6e6f）；CI run 50827844852 success；hot mobile-ui 1.1.0-284
+## §4.61 v0.3.0-rc.4.4 / vc219（2026-12-22）：主内容区横滚容器内横滑归原生滚动（mobile-ui 1.1.0-285）
+- ① `mpHScrollAllowed(t)`：主内容区 `overflow-x:auto|scroll` 且 `scrollWidth > clientWidth+2` 的祖先放行（pointerdown 不建 st / decide 时 elementFromPoint 复判）；`sidebarCol` / `data-sidebar-right-panel` 内不放行，弹窗仍由 `mpSwipeBlocked` 挡住
+- 验证：分支 `fix/hscroll-swipe-pass`（866801d）；hot mobile-ui 1.1.0-285；CDP `Input.dispatchTouchEvent` 实测技能市场 `.sm-viewtabs` scrollLeft 0 → 79.08（max 79），左侧栏 style/class 未变；非横滚 `.sm-chips` 对照手势正常启动
