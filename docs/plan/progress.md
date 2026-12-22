@@ -2801,3 +2801,9 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
 - 重构建：CI run 50734132006 success（artifact `dsh-system-release` 17409609650 / 214,054,881 B）；下载产物 `cmd package install -r` 覆盖真机 **Success**（同签名 `6d0f42e2`，vc217）
 - ② Release 只留 APK：删除其余 8 项资产（manifest.json / plugins-mobile-ui zip / rootfs ×4 / runtime-chunks.json / SHA256SUMS.txt）
 - tag `v0.3.0-rc.4.2` 随 main 新 HEAD 前移
+## §4.60 v0.3.0-rc.4.3 / vc218（2026-12-22）：插件页 5 tab 等分不换行 / AI 浏览器图标 / preset-skills 错打包修正（mobile-ui 1.1.0-284）
+- ① `pageTabList` 改 `grid-auto-flow: column; grid-auto-columns: minmax(0,1fr)` + tab `white-space: nowrap` / ellipsis / flex 居中 + `:has(> [role=tab]:nth-child(5))` 收紧 padding 4px / 13px → 5 个 tab 单行等宽（真机截图实测）
+- ② `dsh-android-browser-pane` guide 条目补 `icon: AiBrowserArtwork`（36×36 SVG）→ 右侧栏开始页图标已显示（新 APK 实测）
+- ④ `build-plugin-assets.sh` preset-skills 只打 `skills/` 子目录（entry = `dsh-mobile-theme/SKILL.md` / `dsh-desktop-pet/SKILL.md`，不含 README）；`PRESET_SKILLS_VERSION` `1.0.0-3`→`1.0.0-4` + 迁移清理 `$DSH_HOME/skills/skills` 与 `# dsh-preset-skills` README；真机还原旧错位态 → 新 APK 启动后 stamp=1.0.0-4、两 SKILL.md 归位、README/嵌套目录已消失
+- ③ dsh-app-pet 无 skills，无需改动
+- 验证：分支 `fix/plugins-panel-tabs-icon-skills`（ceb6e6f）；CI run 50827844852 success；hot mobile-ui 1.1.0-284
