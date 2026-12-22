@@ -13675,11 +13675,33 @@ el.style.setProperty("max-height", "60vh", "important");
 		} catch (e) { /* 静默 */ }
 		return false;
 	}
+	/* vc219 ①：主内容区的横向可滚容器（tab 条 / 分类条 / 代码块 / 横向卡片）上的横滑归原生滚动，不开/关侧栏。
+	   判据必须很窄，避免重演 vc274 的误伤：
+	   -起点在左侧抽屉（sidebarCol）或右侧栏（data-sidebar-right-panel）内 →不放行（滑关手势保持现行为）
+	   -沿祖先链（不含 body/html，防 body 的幽灵 scrollWidth）找到 overflow-x:auto/scroll 且
+	    scrollWidth > clientWidth+2 且 clientWidth>24的容器 →放行
+	   -命中即 pointerdown 直接 return，不建 st →不会 preventDefault →原生横滑照常。
+	   -decide 时再用 elementFromPoint 复判：手指滑出容器 →退回侧栏手势。 */
+	function mpHScrollAllowed(t) {
+		try {
+			if (!t || !t.closest) return false;
+			if (t.closest('[class*="sidebarCol"], [data-sidebar-right-panel]')) return false;
+			var el = t.nodeType === 1 ? t : t.parentElement;
+			while (el && el !== document.body && el !== document.documentElement) {
+				if (el.clientWidth > 24 && el.scrollWidth > el.clientWidth + 2) {
+					var ox = getComputedStyle(el).overflowX;
+					if (ox === "auto" || ox === "scroll") return true;
+				}
+				el = el.parentElement;
+			}
+		} catch (e) { /* 静默 */ }
+		return false;
+	}
 	var st = null;
 	document.addEventListener("pointerdown", function (e) {
 		if (e.pointerType !== "touch" || !document.documentElement.hasAttribute("data-mobile")) return;
 		st = null;
-		if (mpSwipeBlocked(e.target)) return;
+		if (mpSwipeBlocked(e.target) || mpHScrollAllowed(e.target)) return;
 		st = { x0: e.clientX, y0: e.clientY, lastX: e.clientX, t0: Date.now(), decided: false, abort: false, mode: null, p: 0, tgt: e.target };
 	}, true);
 	document.addEventListener("pointermove", function (e) {
@@ -13688,7 +13710,8 @@ el.style.setProperty("max-height", "60vh", "important");
 		if (!st.decided) {
 			if (Math.abs(dy) > VSLOP && Math.abs(dy) > Math.abs(dx)) { st.abort = true; return; }
 			if (Math.abs(dx) < SLOP || Math.abs(dx) <= Math.abs(dy)) return;
-			if (mpSwipeBlocked(st.tgt) || mpSwipeBlocked(document.elementFromPoint(e.clientX, e.clientY))) { st.abort = true; return; }
+			var pt = document.elementFromPoint(e.clientX, e.clientY);
+			if (mpSwipeBlocked(st.tgt) || mpSwipeBlocked(pt) || mpHScrollAllowed(pt)) { st.abort = true; return; }
 			st.decided = true;
 			st.lastX = e.clientX;
 			if (leftIsOpen()) { st.mode = "left"; st.p = 1; }
