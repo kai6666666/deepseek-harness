@@ -2810,3 +2810,7 @@ X-RateLimit-Limit=60 / Remaining=0 / Used=60
 ## §4.61 v0.3.0-rc.4.4 / vc219（2026-12-22）：主内容区横滚容器内横滑归原生滚动（mobile-ui 1.1.0-285）
 - ① `mpHScrollAllowed(t)`：主内容区 `overflow-x:auto|scroll` 且 `scrollWidth > clientWidth+2` 的祖先放行（pointerdown 不建 st / decide 时 elementFromPoint 复判）；`sidebarCol` / `data-sidebar-right-panel` 内不放行，弹窗仍由 `mpSwipeBlocked` 挡住
 - 验证：分支 `fix/hscroll-swipe-pass`（866801d）；hot mobile-ui 1.1.0-285；CDP `Input.dispatchTouchEvent` 实测技能市场 `.sm-viewtabs` scrollLeft 0 → 79.08（max 79），左侧栏 style/class 未变；非横滚 `.sm-chips` 对照手势正常启动
+## §4.62 v0.3.0-rc.4.5 / vc220（2026-12-24）：开放市场「无效的分页数据」修复（mobile-ui 1.1.0-286）
+- 根因：`dsh-android-mobile/lib/index.js` 旧 `installMarketCache` 包装 `pluginMarket.search`：`String(args[1])` 恒为 `[object Object]`，offset=100 第 2 页命中第 1 页缓存 → `nextOffset(100) <= offset(100)`；3s 超时 `resolve(undefined)` 被 Remote 当成功值 → `entries` 非数组；两路都触发 `dsh-open-market` 的 invalidPage
+- 修法：删除 search 包装，只把宿主 `fetchTimeoutMs` 15000→60000（回读校验 + 5s 轻量守护）；不缓存 search 结果、不改 `cacheTtlMs`
+- 验证：分支 `fix/open-market-timeout`（f2ca70a）；hot mobile-ui 1.1.0-286；engine.log 单条 `pluginMarket fetchTimeoutMs 15000 → 60000`；真机开放市场加载 1775 条目录（18 页）正常，无 invalidPage
