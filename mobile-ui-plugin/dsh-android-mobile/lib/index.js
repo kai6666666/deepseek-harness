@@ -871,64 +871,42 @@ if (installInventoryCache(safeGet('pluginInventory'))) clearInterval(timer);
 setTimeout(() => clearInterval(timer), 60000);
 }
 
-// ── 插件市场：抓取超时 + 结果缓存 ─────────────────────────────────
-//
-// `@deepseek-ai/dsh-plugin-market` 的默认值是真机上的痛：
-//   fetchTimeoutMs = 15 s、cacheTtlMs = 10 min
-// 而前端「插件市场」页每换一个索引就调一次 `search(url, query)` —— 那条路径
-// **每次都真的去抓网**，抓不动就干等满 15 s，才回落离线目录。
-//
-// 三层修法（都在宿主侧，不动官方文件）：
-//   ① 运行时把 config 的 15 s 压到 3 s（实例属性可写，见 `this.config = config`）
-//   ② `search()` 包一层：按 (url, query) 缓存 + 并发去重 + 3 s 硬超时
-//   ③ `setIndexes()` 后清空缓存（索引列表变了，旧结果不能复用）
-const MARKET_TRY_MS = 3000;
-const MARKET_TTL_INDEX = 3600000;
-const MARKET_TTL_SEARCH = 300000;
-const installMarketCache = (mk) => {
-	if (!mk || typeof mk.search !== 'function' || mk.search.__dshCached) return false;
-	try {
-		if (mk.config) {
-			mk.config.fetchTimeoutMs = Math.min(Number(mk.config.fetchTimeoutMs) || 15000, MARKET_TRY_MS);
-			mk.config.cacheTtlMs = Math.max(Number(mk.config.cacheTtlMs) || 0, 3600000);
-		}
-	} catch { /* config 只读就算了，方法包装仍然保底 */ }
-	const origSearch = mk.search.bind(mk);
-	const memo = new Map();
-	const inflight = new Map();
-	const wrapped = async (...args) => {
-		const query = String(args[1] ?? '');
-		const key = JSON.stringify([String(args[0] ?? ''), query]);
-		const ttl = query ? MARKET_TTL_SEARCH : MARKET_TTL_INDEX;
-		const hit = memo.get(key);
-		if (hit && Date.now() - hit.at < ttl) return hit.value;
-		const running = inflight.get(key);
-		if (running) return running;
-		const job = Promise.race([
-			origSearch(...args),
-			new Promise((resolve) => { setTimeout(() => resolve(undefined), MARKET_TRY_MS + 500); }),
-		])
-			.then((value) => {
-				if (value !== undefined) memo.set(key, { at: Date.now(), value });
-				return value !== undefined ? value : (hit ? hit.value : undefined);
-			})
-			.finally(() => { inflight.delete(key); });
-		inflight.set(key, job);
-		return job;
-	};
-	wrapped.__dshCached = true;
-	mk.search = wrapped;
-	const origSet = typeof mk.setIndexes === 'function' ? mk.setIndexes.bind(mk) : null;
-	if (origSet) {
-		mk.setIndexes = async (...a) => { memo.clear(); return origSet(...a); };
-	}
-	console.warn('[dsh-android-mobile] pluginMarket.search 已挂 3s 超时 + 结果缓存');
-	return true;
+// ── 插件市场：只放宽宿主首次拉取 index 的超时，不缓存 search 结果 ──
+//   · @deepseek-ai/dsh-plugin-market 自带 document(url, refresh, fetchedAt) 文档缓存，
+//     cacheTtlMs 内多页/多查询复用同一份 index；
+//   · 每次 search() 都会调用 annotator() 重新计算 installation / compatibility，
+//     所以不缓存 search 结果。旧包装把 query 转成 "[object Object]" 当缓存键，
+//     又在超时后 resolve(undefined)，导致 dsh-open-market 报「无效的分页数据」。
+const MARKET_FETCH_TIMEOUT_MS = 60000; // dshopen.org/index.json 约 2.8MB，慢网首拉留 60s
+let marketTuneWarned = false;
+const installMarketTuning = (mk) => {
+  if (!mk || !mk.config) return false;
+  // ctx.get() 每次可能返回新的服务代理，不把 WeakSet 或实例字段当判重依据；直接看配置现值最稳。
+  const before = Number(mk.config.fetchTimeoutMs) || 15000;
+  if (before >= MARKET_FETCH_TIMEOUT_MS) return true;
+  try {
+    const next = MARKET_FETCH_TIMEOUT_MS;
+    mk.config.fetchTimeoutMs = next;
+    if ((Number(mk.config.fetchTimeoutMs) || 0) !== next) {
+      throw new Error('fetchTimeoutMs readback mismatch: ' + String(mk.config.fetchTimeoutMs) + ' != ' + String(next));
+    }
+    marketTuneWarned = false;
+    console.warn('[dsh-android-mobile] pluginMarket fetchTimeoutMs ' + before + ' → ' + next + '（沿用宿主 document 缓存）');
+  } catch (error) {
+    if (!marketTuneWarned) {
+      marketTuneWarned = true;
+      console.warn('[dsh-android-mobile] pluginMarket 超时调整失败，保留默认值: ' + (error && error.message || error));
+    }
+  }
+  return true;
 };
-if (!installMarketCache(safeGet('pluginMarket'))) {
-	const timer = setInterval(() => {
-		try { if (installMarketCache(safeGet('pluginMarket'))) clearInterval(timer); } catch { clearInterval(timer); }
-	}, 500);
-	setTimeout(() => clearInterval(timer), 60000);
-}
+// 持续守护：pluginMarket 服务晚注册或被替换时，新实例会自动重新调优
+ctx.effect(() => {
+  const check = () => {
+    try { installMarketTuning(safeGet('pluginMarket')); } catch { /* 服务未就绪，下一轮再试 */ }
+  };
+  check();
+  const timer = setInterval(check, 5000);
+  return () => clearInterval(timer);
+}, 'dsh-android-mobile: pluginMarket tuning');
 }
