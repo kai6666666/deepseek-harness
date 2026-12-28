@@ -21,15 +21,15 @@ case "$ABI" in
   arm64-v8a)
     UBUNTU_ARCH=arm64; NODE_ARCH=arm64; DEB_ARCH=aarch64; DEFAULT_CC=aarch64-linux-gnu-gcc
     NODE_OS_TAG=linux-arm64; NPM_CPU=arm64; NPM_ARCH=arm64
-    _PROOT_SHA=da329490a50b9708d3be17357013cb3cd1c20b84c1849b51d437cb19ea2b1439
-    _TALLOC_SHA=556591f43bb773ad8777e1a29522640866a55f95dab71914418b94a8c58ad5a7
+    _PROOT_SHA=0ac16044ed235e085e9f18ad834ae96220ef46d60a81449b60a65aa18de7c5fa
+    _TALLOC_SHA=9e1a28ccd53d96cf3f45ee51275f006f642cada4ee551dc38a1a96d4978d753d
     _SHMEM_SHA=0da3a24d558b93c92bcf8d611e0826a99ff96e396b148e6cdf33b47c47c57ff6
     ;;
   x86_64)
     UBUNTU_ARCH=amd64; NODE_ARCH=x64; DEB_ARCH=x86_64; DEFAULT_CC=gcc
     NODE_OS_TAG=linux-x64; NPM_CPU=x64; NPM_ARCH=x64
-    _PROOT_SHA=2497064226c15971be8131c7facead94a06c225347796326a383c832dca57758
-    _TALLOC_SHA=b8c6d95f20075dc1f9ec6573575b2444e8d526e48e0d8d6d5cf4e071e6e06530
+    _PROOT_SHA=e7d830fac451b3af5de9b86fb1aa593d6b63cd3c31794b794342f80347e60dfc
+    _TALLOC_SHA=55769ac31bb6ff4ac4ef3df9e12d4d78a48ac788047d3b45581bdcf577c93fff
     _SHMEM_SHA=ffa9e4c87467b158b148d0ff92dda796aa038276c2075af3269cdcdb06f25797
     ;;
   *) echo "[rt][ERROR] 不支持的 ABI: $ABI" >&2; exit 2 ;;
@@ -41,8 +41,8 @@ PNPM_VERSION=${PNPM_VERSION:-11.28.5}
 CA_CERTS_VERSION=${CA_CERTS_VERSION:-20261130ubuntu0.24.04.1}
 CA_CERTS_SHA=${CA_CERTS_SHA:-6feae1120bdccd6ed2c8895b965f83868e6d9bbe02ea95a37c1546ac86608364}
 UBUNTU_VERSION=${UBUNTU_VERSION:-24.04.5}
-PROOT_VERSION=${PROOT_VERSION:-5.1.107.105}
-TALLOC_VERSION=${TALLOC_VERSION:-2.5.0}
+PROOT_VERSION=${PROOT_VERSION:-5.1.107.106}
+TALLOC_VERSION=${TALLOC_VERSION:-2.6.0}
 SHMEM_VERSION=${SHMEM_VERSION:-0.7}
 PROOT_SHA=${PROOT_SHA:-$_PROOT_SHA}
 TALLOC_SHA=${TALLOC_SHA:-$_TALLOC_SHA}
@@ -128,7 +128,7 @@ SHMEM_USR=$WORK/deb/libandroid-shmem_${SHMEM_VERSION}/data/data/com.termux/files
 # 所以文件必须叫 libtalloc.so / libandroid-shmem.so。
 cp "$TERMUX_USR/bin/proot"            "$JNI/libproot.so"
 cp "$TERMUX_USR/libexec/proot/loader" "$JNI/libproot-loader.so"
-cp "$TALLOC_USR/lib/libtalloc.so.2.5.0" "$JNI/libtalloc.so"
+cp "$TALLOC_USR/lib/libtalloc.so.2.6.0" "$JNI/libtalloc.so"
 cp "$SHMEM_USR/lib/libandroid-shmem.so" "$JNI/libandroid-shmem.so"
 python3 "$HERE/patch-dynstr.py" "$JNI/libproot.so" libtalloc.so.2 libtalloc.so
 chmod 755 "$JNI/libproot.so" "$JNI/libproot-loader.so"

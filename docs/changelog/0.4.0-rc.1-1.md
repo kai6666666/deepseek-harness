@@ -15,6 +15,7 @@ vc=221
 ### 随包插件
 - market `1.0.3→1.0.4` / agnes `1.0.3→1.0.4` / app-pet `1.0.5→1.0.6`；`dshReleases` 各补 `"0.4.0-rc.1": "compatible"`
 - market 客户端 `remote.pluginManager` → `remote:pluginManager`
+- 运行时依赖跟进：termux `proot` 5.1.107.105 → 5.1.107.106、`libtalloc` 2.5.0 → 2.6.0（旧 deb 已从 Termux 池下架，CI 404）
 ### 版本
 - app `0.4.0-rc.1-1` / vc221；mobile-ui `1.1.0-287`（三处同源）
 ---
