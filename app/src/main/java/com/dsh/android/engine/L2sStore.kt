@@ -138,14 +138,20 @@ object L2sStore {
                         else file.parent?.resolve(target)
                     val ok = resolved != null && runCatching { Files.exists(resolved) }.getOrDefault(false)
                     if (!ok) {
-                        broken++
                         val rel = runCatching { root.relativize(file).toString() }.getOrElse { file.toString() }
-                        when {
-                            rel.contains("/node_modules/") -> nm++
-                            rel.startsWith("sessions/") || rel.contains("/sessions/") -> sessions++
-                            else -> other++
+                        val parts = rel.split('/')
+                        // 隐藏目录（​.l2s 本体、.broken-*/ 隔离区、.git 等）不计入体检：
+                        // 这些是垃圾/隔离盘，不是用户可见的断链。只统计真实数据路径。
+                        if (parts.none { it.startsWith(".") }) {
+                            broken++
+                            val nmIdx = parts.indexOf("node_modules")
+                            when {
+                                nmIdx > 0 -> nm++
+                                rel.startsWith("sessions/") -> sessions++
+                                else -> other++
+                            }
+                            if (samples.size < SAMPLE_LIMIT) samples += rel
                         }
-                        if (samples.size < SAMPLE_LIMIT) samples += rel
                     }
                 }
                 return FileVisitResult.CONTINUE
