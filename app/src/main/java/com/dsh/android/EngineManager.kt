@@ -3,7 +3,7 @@ package com.dsh.android
 import com.dsh.android.log.BootTimeline
 import android.content.Context
 import com.dsh.android.runtime.LanAccess
-import com.dsh.android.runtime.L2sStore
+import com.dsh.android.engine.L2sStore
 import com.dsh.android.runtime.ProotHost
 import com.dsh.android.runtime.RootfsInstaller
 import com.dsh.android.runtime.RuntimeFailure
