@@ -1021,7 +1021,7 @@ window.__ModuleLoader__.load({
 				// ⚠️ 必须声明 `remote.pluginManager`：安装/卸载动作全靠它。
 				//   声明了但服务不在时，Cordis 不会调用这个回调（分节不出现），
 				//   这比渲染出一个点了没反应的按钮要好。
-				ctx.inject(["slots", "locale", "remote", "remote.pluginManager"], (scope) => {
+				ctx.inject(["slots", "locale", "remote", "remote:pluginManager"], (scope) => {
 					// ⚠️ 用 `scope.locale` 而不是外层 `ctx.locale` —— 理由见文件头。
 					const t = scope.locale.bind(MARKET_NS);
 					scope.effect(

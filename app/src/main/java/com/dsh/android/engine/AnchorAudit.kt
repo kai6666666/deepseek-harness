@@ -27,6 +27,9 @@ object AnchorAudit {
         Entry("fail-loud-release", "node_modules/@deepseek-ai/dsh/lib/profile-boot-*.js", "await app.current?.fiber.dispose();"),
         Entry("terminal-shell", "node_modules/@deepseek-ai/dsh-terminal-bash/lib/index.js", "const DEFAULT_BASH_SHELL = \"/bin/bash\";"),
         Entry("attachment-fsync", "node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js", "\tconst handle = await open(path, constants.O_RDONLY);"),
+        Entry("subprocess-inspector", "node_modules/@deepseek-ai/dsh-subprocess-local/lib/runner-launch-*.js", "terminal inspection is unsupported on platform"),
+        Entry("picker-start", "node_modules/@deepseek-ai/dsh-host-directory-picker-browse/lib/index.js", "\t\tconst target = resolve(path ?? home);"),
+        Entry("preset-cordis-persona", "node_modules/@deepseek-ai/dsh-web-app/presets/cordis.patch.yml", "          - id: persona\n            name: '@deepseek-ai/dsh-persona'\n            config:\n              prefix: >-\n                You are a coding agent powered by the {{model}} model."),
     )
 
     /**

@@ -2190,7 +2190,7 @@ function closeDrawerAfterClick() {
 		// 官方接口（@deepseek-ai/dsh-host-plugin-inventory）每条只返回 entryId /
 		// moduleName / enabled / fiberPhase，**没有 description 字段**；"/plugins/<pkg>/package.json"
 		// 也不对外提供（实测 404）。所以这里内置一份人工整理的中文描述表，按 moduleName
-		// （取自 .qSYn7G_cardTitle 的 title 属性）匹配，注入到展开后的 .qSYn7G_cardDetails。
+		// （取自 .X_2TxG_cardTitle 的 title 属性）匹配，注入到展开后的 .X_2TxG_detailsBody。
 		// 生成方式：读取两个模块根下各包 package.json 的 description 后逐条译写，见
 		// /root/ui-design/plugin-descs-zh.json（156 条，覆盖全部 182 个插件条目）。
 		const MP_PLUGIN_DESCS = {"@deepseek-ai/dsh-client-ui-connectors":"连接器客户端 UI：账号、会话与 IM 渠道入口","@deepseek-ai/dsh-client-ui-exec-host":"执行主机选择与状态 UI","@deepseek-ai/dsh-cua-mcp":"CUA 的 MCP 桥：把电脑操作能力暴露给模型","@deepseek-ai/dsh-latest-reminder":"时间上下文提醒：把当前时间注入对话上下文","@deepseek-ai/dsh-office-frame-forwarding-bundle":"Office 预览帧转发 bundle","@deepseek-ai/dsh-read-aloud-bundle":"朗读 bundle：TTS 前端与播放控制","@deepseek-ai/dsh-sdk-preset":"SDK 预设：以库方式嵌入的运行时组合","@deepseek-ai/dsh-session-auto-resume":"会话自动恢复：重启后自动续上未完成轮次","@deepseek-ai/dsh-session-persistence-sqlite":"SQLite 会话持久化：每事件一行、可冷归档","@deepseek-ai/dsh-timeline":"会话时间线视图：按时间轴回看整段会话","@deepseek-ai/dsh-tool-registry-native":"工具根注册表（原生执行）","@deepseek-ai/dsh-tool-registry-ptc":"工具根注册表（PTC / run_code）","@deepseek-ai/dsh-session-store":"会话存储服务：提供 ctx.sessions","@deepseek-ai/dsh-session-data":"会话数据层抽象：创建/恢复/fork","@deepseek-ai/dsh-exec-host-local":"本机执行主机","@deepseek-ai/dsh-client-ui-responsive":"响应式钩子：useMobile / useMediaQuery",
@@ -2251,13 +2251,13 @@ function closeDrawerAfterClick() {
 		};
 		// 注入描述。幂等判据：已注入且 dataset.mpDescFor 与目标文案一致则不动 DOM
 		// ——否则自己写 DOM 又会触发 observer，重复重建会拖死页面（见修复 24）。
-		// 注意：官方只为**已展开**的卡片渲染 .qSYn7G_cardDetails，所以每次最多处理一两张。
+		// 注意：官方只为**已展开**的卡片渲染 .X_2TxG_detailsBody，所以每次最多处理一两张。
 		const applyPluginDescriptions = (section) => {
 			if (!section) return;
-			section.querySelectorAll("li.qSYn7G_card").forEach((card) => {
-				const details = card.querySelector(":scope > .qSYn7G_cardDetails");
+			section.querySelectorAll("li.X_2TxG_card").forEach((card) => {
+				const details = card.querySelector(":scope > .X_2TxG_detailsBody");
 				if (!details) return;
-				const title = card.querySelector(".qSYn7G_cardTitle");
+				const title = card.querySelector(".X_2TxG_cardTitle");
 				const mod = (title && title.getAttribute("title")) || "";
 				const desc = MP_PLUGIN_DESCS[mod] || "";
 				const marked = details.querySelector(":scope > .mp-plugin-desc");
@@ -2276,7 +2276,7 @@ function closeDrawerAfterClick() {
 				el.dataset.mpDescFor = desc;
 				el.textContent = desc;
 				if (!marked) {
-					const dl = details.querySelector(":scope > .qSYn7G_details");
+					const dl = details.querySelector(":scope > .X_2TxG_facts");
 					if (dl) details.insertBefore(el, dl); else details.appendChild(el);
 				}
 			});
@@ -2288,8 +2288,8 @@ function closeDrawerAfterClick() {
 			content.dataset.mpPluginGroup = "1";
 			// ── 0.1.5 结构（2026-09-15 重新适配）──
 			// 官方自己已经有**两级**分组：
-			//   SECTION.qSYn7G_group[data-plugin-scope="preset"] 「会话插件」  → 28 个（当前 Agent 预设）
-			//   SECTION.qSYn7G_group[data-plugin-scope="global"] 「全局插件」  → 171 个（系统与所有会话共用）
+			//   SECTION.X_2TxG_group[data-plugin-scope="preset"] 「会话插件」  → 28 个（当前 Agent 预设）
+			//   SECTION.X_2TxG_group[data-plugin-scope="global"] 「全局插件」  → 171 个（系统与所有会话共用）
 			// 我们原来那套「用户插件 / 官方插件」是给旧版 182 个扁平列表用的，
 			// 套在「会话插件」（28 个全官方）上只会得到一个空的「用户插件 0」——纯噪音。
 			// 新规则：**只在「全局插件」这一级内部**再做「用户 / 官方」二分
@@ -2307,7 +2307,7 @@ function closeDrawerAfterClick() {
 			let ul = null;
 			const groupOf = (card) => {
 				if (card.dataset.mpGroup) return card.dataset.mpGroup;
-				const title = card.querySelector(".qSYn7G_cardTitle");
+				const title = card.querySelector(".X_2TxG_cardTitle");
 				const moduleName = (title && (title.getAttribute("title") || title.textContent)) || "";
 				const g = isOfficial(moduleName) ? "official" : "user";
 				card.dataset.mpGroup = g;
@@ -2316,7 +2316,7 @@ function closeDrawerAfterClick() {
 			const applyVisibility = () => {
 				if (!ul) return;
 				const counts = { user: 0, official: 0 };
-				ul.querySelectorAll(":scope > .qSYn7G_card").forEach((card) => {
+				ul.querySelectorAll(":scope > .X_2TxG_card").forEach((card) => {
 					const g = groupOf(card);
 					counts[g] = (counts[g] || 0) + 1;
 					card.style.display = expanded[g] ? "" : "none";
@@ -2395,16 +2395,16 @@ function closeDrawerAfterClick() {
 				if (!isNarrow()) return;
 				// 描述注入对两个分区都要做（会话插件也有卡片）
 				applyPluginDescriptions(content);
-				const section = content.querySelector(".qSYn7G_section");
+				const section = content.querySelector(".X_2TxG_pageBody");
 				if (!section) return;
 				// ⚠️ 只接管「全局插件」分区（data-plugin-scope="global"）。
 				//     「会话插件」交给官方原样渲染（它只有 28 个官方插件，二分无意义）。
-				const globalGroup = section.querySelector('.qSYn7G_group[data-plugin-scope="global"]');
+				const globalGroup = section.querySelector('.X_2TxG_group[data-plugin-scope="global"]');
 				if (!globalGroup) return;
-				const u = globalGroup.querySelector("ul.qSYn7G_cards");
+				const u = globalGroup.querySelector("ul.X_2TxG_cards");
 				if (!u) return;            // 折叠态官方不渲染 ul，等展开后再说
 				if (u !== ul) ul = u;
-				const cards = Array.from(u.querySelectorAll(":scope > .qSYn7G_card"));
+				const cards = Array.from(u.querySelectorAll(":scope > .X_2TxG_card"));
 				if (cards.length === 0) return;
 				const search = section.querySelector("input[type=search]");
 				const searching = search && search.value.trim().length > 0;
@@ -2412,7 +2412,7 @@ function closeDrawerAfterClick() {
 					// 搜索时保持官方扁平过滤列表（React 自己渲染）
 					if (u.querySelector(".mp-plugin-group")) {
 						u.querySelectorAll(":scope > .mp-plugin-group").forEach((h) => h.remove());
-						u.querySelectorAll(":scope > .qSYn7G_card").forEach((c) => { c.style.display = ""; });
+						u.querySelectorAll(":scope > .X_2TxG_card").forEach((c) => { c.style.display = ""; });
 					}
 					return;
 				}
@@ -5542,7 +5542,7 @@ console.warn("[dsh-android-mobile] 注册关于分节失败:", e && (e.stack || 
 						}
 					});
 					// ③ 插件分组：把被我们藏起来的官方卡片恢复（否则桌面端插件列表是空的）
-					document.querySelectorAll(".qSYn7G_card").forEach((c) => {
+					document.querySelectorAll(".X_2TxG_card").forEach((c) => {
 						try { c.style.display = ""; } catch (e) { /* 静默 */ }
 					});
 					// ④ 标记位：清掉以便再次进入窄屏时能重新处理
@@ -13182,7 +13182,7 @@ if (!window.__mpHeaderMenuTimer) {
 		 *   "inject = ["slots","locale","remote","remote.account","remote.session",…]"
 		 *   —— 少了那条点号的，"ctx.remote.account" 一定是 undefined。
 		 */
-		exports.inject = ["remote", "remote.account", "contextMenus"];
+		exports.inject = ["remote", "remote:account", "contextMenus"];
 		return module.exports;
 	}
 });

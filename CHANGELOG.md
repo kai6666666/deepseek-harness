@@ -1,3 +1,24 @@
+## [0.4.0-rc.1-1] — 2026-12-28（vc221：引擎升级到 dsh 0.4.0-rc.1 —— 6 补丁 + 8 锚点 + preset-razor / mobile-ui 适配）
+vc=221
+### 引擎
+- `tools/engine-version.txt` → `0.4.0-rc.1`；`tools/verify-engine-upgrade.sh` 引擎版本断言同步
+- 6 个 runtime 补丁按 rc.1 复验：`make-patches --check` 6/6 WANT、`apply-patches` 6/6、`check-engine-patch-marks` 必检 2/2；`pins.json` 新增 `0.4.0-rc.1` 段（保留全部旧段）
+- 锚点门禁 5 → 8：补 `subprocess-inspector` / `picker-start` / `preset-cordis-persona`（`tools/check-engine-anchors.mjs` + `AnchorAudit.kt`）
+- 新增 `tools/check-preset-razor.mjs`：校验 preset 内 `@deepseek-ai/*` 包与子路径 exports
+### 内置预设（preset-razor 1.0.4-1）
+- 删 `workflowEngine: true` 隔离 + `dsh-workflow-ptc` / `dsh-tool-workflow` / `dsh-tool-ralph` / `dsh-tool-subagent-control/list-agents`
+- 补 rc.1 官方 cordis 新增 6 行：`dsh-progress-updates`、`dsh-time-context`、`dsh-tool-schedule`、`dsh-tool-cordis`、`dsh-plugin-manager/tools`、`dsh-plugin-market/tools`
+### 移动端 UI（mobile-ui 1.1.0-287）
+- 插件管理哈希类名 `qSYn7G_*` → `X_2TxG_*`：`cardDetails`→`detailsBody`、`details`→`facts`、`section`→`pageBody` 等 7 处
+- 关联服务键 `remote.account` → `remote:account`（rc.1 Cordis `:` 键名）
+- UI 契约重抽 rc.1（contract.json 2311 → 3433 键），`audit --dead` 0 死引用
+### 随包插件
+- market `1.0.3→1.0.4` / agnes `1.0.3→1.0.4` / app-pet `1.0.5→1.0.6`；`dshReleases` 各补 `"0.4.0-rc.1": "compatible"`
+- market 客户端 `remote.pluginManager` → `remote:pluginManager`
+### 版本
+- app `0.4.0-rc.1-1` / vc221；mobile-ui `1.1.0-287`（三处同源）
+---
+
 ## [0.3.0-rc.4.5] — 2026-12-24（vc220：开放市场「无效的分页数据」修复 —— pluginMarket 首拉超时 60s，移除错误的 search 结果缓存）
 vc=220
 ### 移动端 UI（mobile-ui 1.1.0-286）

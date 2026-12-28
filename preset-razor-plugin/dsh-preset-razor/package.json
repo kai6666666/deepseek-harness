@@ -1,6 +1,6 @@
 {
   "name": "dsh-preset-razor",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "DSH agent preset「快准狠模式（通用）」：一行 loader 声明，装完即出现在新会话的预设选择器里。",
   "keywords": [
     "dsh",

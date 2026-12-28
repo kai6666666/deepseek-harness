@@ -98,6 +98,10 @@
                   验证过就写清怎么验的；没验就不要写、也不要补一句「我没验 X」——用户没要求就不验，
                   不需要交代，用户要知道会自己问。
 
+          - id: progress-updates
+            name: '@deepseek-ai/dsh-progress-updates'
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -143,6 +147,8 @@
           # chooses is whether its agent can collect and stop background work at all.
           - id: tool-jobs
             name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
 
           # ── skills ──────────────────────────────────────────────────────────────────
 
@@ -239,14 +245,10 @@
           - id: delegation
             name: cordis:group
             group: true
-            isolate:
-              workflowEngine: true
             config:
               - id: tool-subagent-control
                 name: '@deepseek-ai/dsh-tool-subagent-control'
 
-              - id: tool-subagent-list-agents
-                name: '@deepseek-ai/dsh-tool-subagent-control/list-agents'
 
               - id: tool-subagent
                 name: '@deepseek-ai/dsh-tool-subagent'
@@ -289,26 +291,6 @@
                   backgroundMode: one-shot
                   maxDepth: provider-managed
 
-              - id: workflow-ptc
-                name: '@deepseek-ai/dsh-workflow-ptc'
-                config:
-                  provider: spawn
-
-              - id: tool-workflow
-                name: '@deepseek-ai/dsh-tool-workflow'
-
-              # Off by default with the base row it mirrors: the tool description
-              # restricts `ralph` to runs the human explicitly asked for, and completion
-              # is a worker self-report, not an independent evaluation. Preset files take
-              # no patches, so a session that wants it duplicates this preset under a new
-              # id and drops `disabled`; the shipped root shadows a copy that reuses this
-              # id.
-              - id: tool-ralph
-                name: '@deepseek-ai/dsh-tool-ralph'
-                disabled: true
-                config:
-                  subagentProvider: spawn
-                  maxRounds: 64
 
           # ── remaining model-facing rows ─────────────────────────────────────────────
 
@@ -327,6 +309,14 @@
             config:
               fetch: true
               searchTimeoutMs: 60000
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
 
           - id: present
             name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-plugin-manager
+            name: '@deepseek-ai/dsh-plugin-manager/tools'
+            disabled: !!js "!ctx.get('profileContext')"
+          - id: tool-plugin-market
+            name: '@deepseek-ai/dsh-plugin-market/tools'
+            disabled: !!js "!ctx.get('profileContext')"

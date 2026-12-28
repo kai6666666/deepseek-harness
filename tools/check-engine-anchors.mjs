@@ -16,6 +16,9 @@ const ANCHORS = [
   { tag: 'fail-loud-release', file: 'node_modules/@deepseek-ai/dsh/lib/profile-boot-*.js', anchor: 'await app.current?.fiber.dispose();', why: '同一处 release 回调（只改 exit 不改它 = 引擎照退）' },
   { tag: 'terminal-shell', file: 'node_modules/@deepseek-ai/dsh-terminal-bash/lib/index.js', anchor: 'const DEFAULT_BASH_SHELL = "/bin/bash";', why: 'Android 没有 /bin/bash，必须换 Termux bash' },
   { tag: 'attachment-fsync', file: 'node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js', anchor: '\tconst handle = await open(path, constants.O_RDONLY);', why: '祖先目录 fsync 容错（否则图片发送失败）' },
+  { tag: 'subprocess-inspector', file: 'node_modules/@deepseek-ai/dsh-subprocess-local/lib/runner-launch-*.js', anchor: 'terminal inspection is unsupported on platform', why: 'Android 的 subprocess-local inspect 分叉' },
+  { tag: 'picker-start', file: 'node_modules/@deepseek-ai/dsh-host-directory-picker-browse/lib/index.js', anchor: '\t\tconst target = resolve(path ?? home);', why: '目录选择器 Android 默认 /sdcard' },
+  { tag: 'preset-cordis-persona', file: 'node_modules/@deepseek-ai/dsh-web-app/presets/cordis.patch.yml', anchor: "          - id: persona\n            name: '@deepseek-ai/dsh-persona'\n            config:\n              prefix: >-\n                You are a coding agent powered by the {{model}} model.", why: '创造模式 persona 补丁锚点' },
 ]
 
 const root = process.argv[2] || process.env.ENGINE_DIR || ''
