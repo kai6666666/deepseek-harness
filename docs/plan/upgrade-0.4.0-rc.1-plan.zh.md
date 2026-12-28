@@ -67,3 +67,11 @@ git tag -f pre-0.4.0-rc.1-rollback HEAD
 2. 触发 GitHub Actions `apk.yml`（ref `upgrade/v0.4.0-rc.1`），监控 `runtime` 与 `assembleSystemDebug` / `assembleSystemRelease` 全绿。
 3. 下载 debug APK，执行 `python3 tools/check-apk-assets.py`，真机安装回归（会话全文搜索、辅助模型配置、工作区多目录、插件管理双栏描述与分组、preset-razor 激活、6 个补丁标记）。
 4. 回归通过后由主人确认是否合并 `main` 并发布正式版 `v0.4.0-rc.1`。
+
+## 执行状态（2026-12-28）
+
+- 阶段 0–3 已完成；分支 `upgrade/v0.4.0-rc.1`（`8b60217` + `35e773a`），回滚 tag `pre-0.4.0-rc.1-rollback` = `dd06ebb`。
+- CI：`apk.yml` run **52277647561** success（runtime / assembleSystemDebug）；首次 52276665323 因 termux `proot_5.1.107.105` 404 失败 → 已把 `proot` 抬到 5.1.107.106、`libtalloc` 抬到 2.6.0（脚本 + sha 固定值），二次 CI 通过。
+- 真机：已安装 `0.4.0-rc.1-1 / vc221`；runtime `r1-arm64-v8a-dsh0.4.0-rc.1-node24.22.3-ubuntu24.04.5-26a64345e17f`；mobile-ui `1.1.0-287` 已加载；6 个补丁标记在 `rootfs/.../node_modules` 实测命中；`anchor-miss.json` 不存在。
+- 真机观察：`dsh-soul@3.0.0` 与 `dsh-open-market@0.5.2` 被 rc.1 兼容门槛 skip（requirements 上限 `<0.4.0-0` / `<0.3.0`，用户插件需作者更新）；`4 entries did not activate`（`otel` / `session-telemetry-otel` 缺 `@opentelemetry/api-logs`，`desktop-product-telemetry` 缺 `@opentelemetry/otlp-exporter-base`，`product-analytics` pending；系 build-runtime 既有 @opentelemetry prune，前 2 条 rc.4 时代就存在）。
+- 未做：合并 `main`、打 tag `v0.4.0-rc.1`、`publish-apk.yml` 发布（待主人确认）。
