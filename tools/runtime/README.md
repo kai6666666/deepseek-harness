@@ -49,6 +49,7 @@ rootfs tar.xz               → 124 MB
 
 - `launch.argv` 是模板，Kotlin 只做占位符替换：`{NATIVE_LIB_DIR}` `{ROOTFS}` `{TMP}` `{PORT}`，以及独立元素 `{GUEST_ENV}`
 - `launch.env`：`PROOT_LOADER` / `PROOT_TMP_DIR` / `PROOT_L2S_DIR` / `LD_LIBRARY_PATH`
+  （vc222 起 `PROOT_L2S_DIR` 不再指 `{ROOTFS}/root/.l2s`：rootfs 重解包会整目录抹掉 L2S ⇒ 上层上万条链接全成死链。宿主 `ProotHost` 强制覆盖为 `$DSH_HOME/.l2s/main`，特权通道用 `$DSH_HOME/.l2s/priv`）
 - `tokenLine.regex`：从 stdout 抓 `dsh web: http://127.0.0.1:<port>/?token=…`
 - `health`：TCP 可连 + 无 cookie 401 + 带 cookie 200
 - `stop`：`SIGTERM` 给 pidfile 里的 node；兜底 `SIGQUIT` 给 proot（proot 忽略 SIGTERM/SIGINT/SIGHUP）

@@ -114,6 +114,8 @@ class ProotHost(
         require(RuntimeFiles.missingCriticalFiles(rootfs).isEmpty()) { "rootfs critical files missing" }
         require(RuntimeFiles.contains(rootfs, originalPidFile)) { "pidfile outside rootfs" }
         tmpDir.mkdirs(); dshHome.mkdirs(); workspace.mkdirs()
+        // vc222：先把 L2S 仓库从 rootfs 迁到 $DSH_HOME/.l2s/main（幂等，只在本进程第一次 spawn 前真跑）
+        runCatching { L2sStore.ensure(rootfs, dshHome) }
         pidFile.parentFile?.mkdirs()
         Files.deleteIfExists(pidFile.toPath())
         tokenUrl = null; outputClosed = false; readyOrEof = CountDownLatch(1)
@@ -277,6 +279,9 @@ class ProotHost(
             put("ANDROID_ROOT", System.getenv("ANDROID_ROOT") ?: "/system")
             put("ANDROID_DATA", System.getenv("ANDROID_DATA") ?: "/data")
             manifest.launchEnv.forEach { (k, v) -> put(k, expand(v)) }
+            // vc222：PROOT_L2S_DIR 必须落在 $DSH_HOME（rootfs 重解包碰不到它），
+            // 且只归主引擎用（PrivilegedRunner 用 .l2s/priv，两边互清链的事故不再发生）。
+            put("PROOT_L2S_DIR", L2sStore.mainDir(dshHome).canonicalPath)
             put("LD_LIBRARY_PATH", nativeLibDir)
         }
         // Environment values may be credentials; log structural facts only.

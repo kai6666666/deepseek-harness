@@ -519,7 +519,8 @@ m = {
         "env": {
             "PROOT_LOADER": "{NATIVE_LIB_DIR}/libproot-loader.so",
             "PROOT_TMP_DIR": "{TMP}",
-            "PROOT_L2S_DIR": "{ROOTFS}/root/.l2s",
+            # vc222：L2S 必须放在 rootfs 外（重解包会抹掉它），宿主 ProotHost 也会再覆盖成 $DSH_HOME/.l2s/main
+            "PROOT_L2S_DIR": "{ROOTFS}/../../home/.dsh/.l2s/main",
             "LD_LIBRARY_PATH": "{NATIVE_LIB_DIR}",
         },
         "placeholders": {
@@ -533,7 +534,7 @@ m = {
     "tokenLine": {"regex": "^dsh web: (https?://[^/\\s]+/)\\?token=([A-Za-z0-9_-]+)" },
     "health": {"tcp": True, "unauthStatus": 401, "authStatus": 200},
     "stop": {"pidFile": "{ROOTFS}/tmp/dsh-web.pid", "graceful": "SIGTERM node", "force": "SIGQUIT proot"},
-    "files": {"dshHome": "/root/.dsh", "l2sDir": "{ROOTFS}/root/.l2s"},
+    "files": {"dshHome": "/root/.dsh", "l2sDir": "{ROOTFS}/../../home/.dsh/.l2s/main"},
 }
 json.dump(m, open(out, "w"), ensure_ascii=False, indent=2)
 print("manifest", out)

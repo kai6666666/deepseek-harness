@@ -3,6 +3,7 @@ package com.dsh.android
 import com.dsh.android.log.BootTimeline
 import android.content.Context
 import com.dsh.android.runtime.LanAccess
+import com.dsh.android.runtime.L2sStore
 import com.dsh.android.runtime.ProotHost
 import com.dsh.android.runtime.RootfsInstaller
 import com.dsh.android.runtime.RuntimeFailure
@@ -4938,6 +4939,31 @@ class EngineManager private constructor(private val context: Context) {
             return PreflightResult.StaticOnly
         }
 
+        // vc222：`$DSH_HOME` 里的 `.l2s` 断链体检（runtime 重解包 / L2S 被清的后遗症）。
+        // ⚠️ 扫描会抖动（真机实测 133→0），所以连扫两次取稳定值。
+        val l2sScan = runCatching { L2sStore.scanStable(dshHome) }.getOrNull()
+        if (l2sScan != null) {
+            Log.i(TAG, "启动前体检：l2s ${l2sScan.summary()}")
+            EventLog.record("l2s.scan", mapOf(
+                "links" to l2sScan.links.toString(),
+                "broken" to l2sScan.broken.toString(),
+                "nodeModules" to l2sScan.brokenNodeModules.toString(),
+                "sessions" to l2sScan.brokenSessions.toString(),
+                "other" to l2sScan.brokenOther.toString(),
+            ))
+            if (l2sScan.broken > 0) {
+                Log.w(TAG, "启动前体检：l2s断链样本: " + l2sScan.samples.joinToString(", "))
+            }
+            if (l2sScan.brokenNodeModules > 0) {
+                Log.w(TAG, "启动前体检：node_modules 有 ${l2sScan.brokenNodeModules} 条断链，尝试 pnpm 重链")
+                if (repairProfileLinks()) {
+                    val after = runCatching { L2sStore.scanStable(dshHome) }.getOrNull()
+                    if (after != null) Log.i(TAG, "启动前体检：重链后 l2s ${after.summary()}")
+                }
+            }
+            // session 日志 / attachments 这类丢目标的只留痕：不删、不伪造（见 docs/agents/plugin-data-repair.md）
+        }
+
         val first = runDumpConfig()
         if (first == null) {
             // 跑不起来（node 缺失等）：体检本身失效，放行让引擎报它自己的错。
@@ -6415,6 +6441,56 @@ class EngineManager private constructor(private val context: Context) {
      *
      * @return null = 压根跑不起来（node 缺失等），调用方应放行而不是误判成 profile 坏了。
      */
+    /**
+     * vc222：profile 的 `node_modules` 出现 `.l2s` 断链时，用 pnpm 原地重链。
+     *
+     * 这是「runtime 重解包 / L2S 目录被清」之后不需要联网的修法：pnpm 的 store 还在，
+     * `pnpm install --prefer-offline` 会按 lock 把链接重新建出来。失败不阻断启动
+     * （后面还有 preflight 与救援阶梯）。
+     */
+    private suspend fun repairProfileLinks(): Boolean = withContext(Dispatchers.IO) {
+        val host = ProotHost(context, RootfsInstaller(context).resolveManifest(),
+            dshHome = dshHome, workspace = workspaceDir)
+        val dataRoot = "/data/data/${context.packageName}/files"
+        val guestProfile = dataRoot + "/home/.dsh/profiles/$PROFILE_NAME"
+        val env = buildMap {
+            put("HOME", "$dataRoot/home")
+            put("DSH_HOME", "$dataRoot/home/.dsh")
+            put("DSH_USER_HOME", "$dataRoot/home")
+            put("DSH_FILES", dataRoot)
+            put("TMPDIR", "$dataRoot/runtime/rootfs/tmp")
+            put("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+            put("NODE_PATH", "/opt/dsh/node_modules")
+            put("LANG", "C.UTF-8")
+        }
+        return@withContext try {
+            val proc = host.startCommand(
+                listOf("/bin/sh", "-c", "cd '$guestProfile' && /usr/local/bin/pnpm install --prefer-offline --reporter=append-only"),
+                env, mergeError = true,
+            )
+            val out = StringBuilder()
+            val reader = Thread {
+                runCatching {
+                    proc.inputStream.bufferedReader().forEachLine {
+                        if (out.length < 4000) out.append(it).append('\n')
+                    }
+                }
+            }.apply { isDaemon = true; start() }
+            val done = proc.waitFor(120_000, TimeUnit.MILLISECONDS)
+            if (!done) proc.destroyForcibly()
+            reader.join(1500)
+            val code = if (done) proc.exitValue() else -1
+            Log.i(TAG, "l2s断链修复：pnpm install rc=$code tail=" + out.toString().takeLast(300).replace('\n', ' '))
+            EventLog.record("l2s.repair", mapOf("rc" to code.toString()))
+            done && code == 0
+        } catch (t: Throwable) {
+            Log.w(TAG, "l2s断链修复失败: ${t.message}")
+            false
+        } finally {
+            runCatching { host.stop() }
+        }
+    }
+
     private fun runDumpConfig(): DumpResult? {
         if (RuntimeFiles.missingCriticalFiles(rootfsDir).isNotEmpty()) return null
         val host = ProotHost(context, RootfsInstaller(context).resolveManifest(),

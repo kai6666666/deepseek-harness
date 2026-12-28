@@ -127,6 +127,14 @@ run-as com.dsh.android sh -c '
 
 ⇒ 就是这个问题。
 
+> **vc222 起（2026-12-28）**：`PROOT_L2S_DIR` 已移出 rootfs ——
+> 主引擎用 `$DSH_HOME/.l2s/main`，特权通道用 `$DSH_HOME/.l2s/priv`；
+> `L2sStore.ensure()` 会在首次 spawn 前把旧 `rootfs/root/.l2s` 的条目搬过去，并把指向旧前缀的
+> 符号链接改指新前缀（两级链一起改）。runtime 重解包不再会把这批链接打成死链。
+> 判定新现场：`ls files/home/.dsh/.l2s/main | wc -l`；
+> 启动前体检会打印一行 `l2s links=… broken=… nodeModules=… sessions=…`
+> （`node_modules` 断链会自动 `pnpm install --prefer-offline` 重链；sessions/attachments 只留痕不删）。
+
 **修法：把真实文件装回去**（不用 `dsh plugin install`，也不需要 npm/pnpm）：
 
 ```bash

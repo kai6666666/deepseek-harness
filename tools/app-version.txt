@@ -1,2 +1,2 @@
-versionName=0.4.0-rc.1-1
-versionCode=221
+versionName=0.4.0-rc.1-2
+versionCode=222

@@ -1,6 +1,7 @@
 package com.dsh.android.engine
 
 import android.util.Log
+import com.dsh.android.runtime.L2sStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -50,7 +51,10 @@ class PrivilegedRunner(
         val proot = File(libDir, "libproot.so")
         val loader = File(libDir, "libproot-loader.so")
         val tmpDir = File(filesDir.parentFile, "cache/proot-tmp").apply { mkdirs() }
-        val l2sDir = File(rootfs, "root/.l2s").apply { mkdirs() }
+        // vc222：特权通道的 L2S 独立成 $DSH_HOME/.l2s/priv，不与主引擎的 .l2s/main 共用
+        // （两条 proot 共用同一目录会互相清链——vc221 事故的根因之一）。
+        runCatching { L2sStore.ensure(rootfs, dshHome) }
+        val l2sDir = L2sStore.privDir(dshHome).apply { mkdirs() }
         val emptyDir = File(rootfs, "var/lib/dsh-app/empty").apply { mkdirs() }
         val shmDir = File(rootfs, "var/lib/dsh-app/shm").apply { mkdirs() }
         val argv = mutableListOf(
@@ -87,7 +91,7 @@ class PrivilegedRunner(
                 environment()["TMPDIR"] = tmpDir.absolutePath
                 environment()["PROOT_LOADER"] = loader.absolutePath
                 environment()["PROOT_TMP_DIR"] = tmpDir.absolutePath
-                environment()["PROOT_L2S_DIR"] = l2sDir.absolutePath
+                environment()["PROOT_L2S_DIR"] = l2sDir.canonicalPath
                 environment()["LD_LIBRARY_PATH"] = libDir
             }
             .start()
