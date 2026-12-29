@@ -50,11 +50,11 @@ APK
 
 ### Install
 
-Download the latest stable release (**v0.4.0-rc.1-4**, vc224 / versionCode 224, engine dsh 0.4.0-rc.1, system WebView, arm64-v8a):
+Download the latest stable release (**v0.4.0-rc.1-5**, vc225 / versionCode 225, engine dsh 0.4.0-rc.1, system WebView, arm64-v8a):
 
 | Package | applicationId | Download |
 |---|---|---|
-| `dsh-android-0.4.0-rc.1-4-arm64.apk` | `com.dsh.android` | [Download](https://github.com/kai6666666/deepseek-harness/releases/download/v0.4.0-rc.1-4/dsh-android-0.4.0-rc.1-4-arm64.apk) |
+| `dsh-android-0.4.0-rc.1-5-arm64.apk` | `com.dsh.android` | [Download](https://github.com/kai6666666/deepseek-harness/releases/download/v0.4.0-rc.1-5/dsh-android-0.4.0-rc.1-5-arm64.apk) |
 
 All versions: [Releases](https://github.com/kai6666666/deepseek-harness/releases).
 

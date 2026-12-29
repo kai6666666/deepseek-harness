@@ -75,11 +75,11 @@ AI 浏览器嵌入右侧栏面板（等 tab 栏就绪后显示）  ← 200ms 稳
 
 ### 安装
 
-直接下载最新正式版（**v0.4.0-rc.1-4**，vc224 / versionCode 224，引擎 dsh 0.4.0-rc.1，system 内核，arm64-v8a）：
+直接下载最新正式版（**v0.4.0-rc.1-5**，vc225 / versionCode 225，引擎 dsh 0.4.0-rc.1，system 内核，arm64-v8a）：
 
 | 包 | applicationId | 下载 |
 |---|---|---|
-| `dsh-android-0.4.0-rc.1-4-arm64.apk` | `com.dsh.android` | [点击下载](https://github.com/kai6666666/deepseek-harness/releases/download/v0.4.0-rc.1-4/dsh-android-0.4.0-rc.1-4-arm64.apk) |
+| `dsh-android-0.4.0-rc.1-5-arm64.apk` | `com.dsh.android` | [点击下载](https://github.com/kai6666666/deepseek-harness/releases/download/v0.4.0-rc.1-5/dsh-android-0.4.0-rc.1-5-arm64.apk) |
 
 其余版本与历史记录见 [Releases](https://github.com/kai6666666/deepseek-harness/releases)。
 
