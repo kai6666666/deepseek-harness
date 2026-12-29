@@ -22,7 +22,6 @@ mobile adaptation handled by a bundled plugin. What you get is not a stripped-do
 
 ```
 APK
-APK
  ├─ jniLibs (4)             libproot.so / libproot-loader.so / libtalloc.so / libandroid-shmem.so
  ├─ rootfs (arm64-v8a)      ubuntu 24.04 + glibc: /usr/bin/node + engine at /opt/dsh
  ├─ Runtime assets          assets/runtime/{manifest.json, rootfs-arm64-v8a.tar.xz}
@@ -42,8 +41,8 @@ APK
   video layers.
 - **UI probe tool** — lets the model see the screen and tap buttons, enabling end-to-end
   self-testing.
-- **Rescue mode** — when a plugin breaks the app so it won't open, a four-tier
-  degradation ladder plus in-app plugin removal.
+- **Rescue mode** — when a plugin breaks the app so it won't open, stepped
+  degradation (isolation → rescue profile → safe mode) plus in-app plugin repair.
 - **Logging & diagnostics** — three-tier storage, crash-site snapshots, one-tap
   diagnostic export.
 
@@ -51,24 +50,17 @@ APK
 
 ### Install
 
-Download the latest pre-release (**v0.3.0-rc.2-1**, vc201 / versionCode 201, engine dsh 0.3.0-rc.2, system WebView, arm64-v8a):
+Download the latest stable release (**v0.4.0-rc.1-4**, vc224 / versionCode 224, engine dsh 0.4.0-rc.1, system WebView, arm64-v8a):
 
 | Package | applicationId | Download |
 |---|---|---|
-| `dsh-android-0.3.0-rc.2-1-arm64.apk` | `com.dsh.android` | [Download](https://github.com/kai6666666/deepseek-harness/releases/download/v0.3.0-rc.2-1/dsh-android-0.3.0-rc.2-1-arm64.apk) |
+| `dsh-android-0.4.0-rc.1-4-arm64.apk` | `com.dsh.android` | [Download](https://github.com/kai6666666/deepseek-harness/releases/download/v0.4.0-rc.1-4/dsh-android-0.4.0-rc.1-4-arm64.apk) |
 
 All versions: [Releases](https://github.com/kai6666666/deepseek-harness/releases).
 
-The **gecko variant** (bundled GeckoView, for old/broken system WebView) was last shipped in `v0.4.2`:
-`dsh-android-0.4.2-gecko-arm64.apk` (`com.dsh.webview`). Since `0.3.x` the main line ships system WebView only.
-
-| Package | applicationId | For |
-|---|---|---|
-| `DSH<version>.apk` | `com.dsh.android` | Current main line (`0.3.x`+ ships this only) |
-| `dsh-android-0.4.2-gecko-arm64.apk` | `com.dsh.android.webview` | Historical gecko variant (stopped at `v0.4.2`) |
-
-The gecko variant has a **different applicationId** and can coexist with the system
-build, each with its own data directory.
+The **gecko variant** (bundled GeckoView) is discontinued — last shipped in `v0.4.2`
+(`dsh-android-0.4.2-gecko-arm64.apk`, applicationId `com.dsh.android.webview`, can coexist
+with the system build in its own data directory). Since `0.3.x` the main line ships system WebView only.
 
 > ⚠️ **arm64-v8a only** (`minSdk 26` / `targetSdk 35`).
 > The old 15-character package-name and targetSdk ≤ 28 constraints are **both lifted** — see [Lifted historical constraints](#lifted-historical-constraints).
@@ -80,9 +72,6 @@ $env:JAVA_HOME = "<path to your JDK 17>"   # must be set explicitly
 
 .\gradlew.bat :app:assembleSystemDebug --console=plain
 # → app\build\outputs\apk\system\debug\app-system-debug.apk
-
-.\gradlew.bat :app:assembleGeckoDebug --console=plain
-# → app\build\outputs\apk\gecko\debug\app-gecko-debug.apk
 ```
 
 **Toolchain**: JDK 17 · AGP 8.8.2 · Kotlin 2.0.21 · Gradle 8.13 · compileSdk 35 · minSdk 26
@@ -161,7 +150,7 @@ app/src/system/ · app/src/gecko/       per-flavor sources for the two web engin
 mobile-ui-plugin/                      bundled plugin sources (TypeScript/JS)
 remote-plugin/                         pairing server + end-to-end tests
 tools/                                 build and verification scripts
-docs/agents/                           developer docs (60 articles, look up as needed)
+docs/agents/                           developer docs (look up as needed)
 ```
 
 ## Documentation
@@ -177,6 +166,8 @@ docs/agents/                           developer docs (60 articles, look up as n
 | any `.zip` / `.bin` asset | [asset-stamps.md](docs/agents/asset-stamps.md) |
 | release builds / signing / publishing | [build-and-ship.md](docs/agents/build-and-ship.md) |
 | a plugin broke the app so it won't open | [rescue-mode.md](docs/agents/rescue-mode.md) |
+| plugin package unusable / `.l2s` broken links | [plugin-data-repair.md](docs/agents/plugin-data-repair.md) |
+| upgrading the engine version (anchors / patch pins) | [engine-upgrade.md](docs/agents/engine-upgrade.md) |
 
 > The developer docs are written in Chinese; the code and this README are the
 > English-language entry points.
@@ -187,7 +178,7 @@ docs/agents/                           developer docs (60 articles, look up as n
   CAP_SYS_ADMIN, which ordinary apps cannot get. File write boundaries are complete.
 - **arm64-v8a only** — no arm32 or x86 builds.
 - **Sideload only** — self-signed distribution (targetSdk 35; unrelated to store listing).
-- **Large APK** — ~195 MB (rootfs + engine + node ship inside the package).
+- **Large APK** — ~200 MB (rootfs + engine + node ship inside the package).
 - **Slow first launch** — a ~1.3 GB rootfs is unpacked (~110 s on our test device);
   cold start afterwards is ~66 s to `engine.ready`.
 

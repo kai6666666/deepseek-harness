@@ -19,7 +19,6 @@ Node 上跑 `@deepseek-ai/dsh` 引擎，再由 WebView 加载 DSH 自带的 Web 
 
 ```
 APK
-APK
  ├─ jniLibs 四件套          libproot.so / libproot-loader.so / libtalloc.so / libandroid-shmem.so
  ├─ rootfs（arm64-v8a）      ubuntu 24.04 + glibc：/usr/bin/node + 引擎 /opt/dsh
  ├─ 运行时资产               assets/runtime/{manifest.json, rootfs-arm64-v8a.tar.xz}
@@ -36,7 +35,7 @@ APK
 - **移动端 UI 适配** —— 官方前端 + 窄屏适配插件，不是另写一套界面。
 - **悬浮球** —— 随时唤起，支持自定义外观、帧动画、视频图层。
 - **UI 调试工具** —— 让模型自己看屏幕、点按钮，实现端到端自测。
-- **救援模式** —— 插件写坏导致 App 打不开时，四级降级阶梯 + App 内自助摘除。
+- **救援模式** —— 插件写坏导致 App 打不开时，按层降级（隔离 → 救援 profile → 安全模式）+ App 内自助修复。
 - **日志与诊断** —— 三层存储、崩溃现场快照、一键导出诊断包。
 
 ## AI 浏览器：模型上网走右侧栏面板
@@ -64,7 +63,7 @@ AI 浏览器嵌入右侧栏面板（等 tab 栏就绪后显示）  ← 200ms 稳
 工具复用面板实例: onScreen=false embedded=true  ← 面板收起 = 后台模式
 ```
 
-实现要点（改这块前务必读 `method4-presented-file-open-plan.md` 的 §28 与不变量表）：
+实现要点（改这块前先读 [browser.md](docs/agents/browser.md)）：
 
 - 工具入口只走 `aiBrowserEnsurePane()`，**不要**改回 `openAiBrowserFullscreen()`（不变量 I17）。
 - 「请前端打开 tab」的事件监听必须挂在插件 `install(ctx)` 阶段，
@@ -76,23 +75,16 @@ AI 浏览器嵌入右侧栏面板（等 tab 栏就绪后显示）  ← 200ms 稳
 
 ### 安装
 
-直接下载最新正式版（**v0.3.0-rc.4.5**，vc220 / versionCode 220，引擎 dsh 0.3.0-rc.4，system 内核，arm64-v8a）：
+直接下载最新正式版（**v0.4.0-rc.1-4**，vc224 / versionCode 224，引擎 dsh 0.4.0-rc.1，system 内核，arm64-v8a）：
 
 | 包 | applicationId | 下载 |
 |---|---|---|
-| `dsh-android-0.3.0-rc.4.5-arm64.apk` | `com.dsh.android` | [点击下载](https://github.com/kai6666666/deepseek-harness/releases/download/v0.3.0-rc.4.5/dsh-android-0.3.0-rc.4.5-arm64.apk) |
+| `dsh-android-0.4.0-rc.1-4-arm64.apk` | `com.dsh.android` | [点击下载](https://github.com/kai6666666/deepseek-harness/releases/download/v0.4.0-rc.1-4/dsh-android-0.4.0-rc.1-4-arm64.apk) |
 
 其余版本与历史记录见 [Releases](https://github.com/kai6666666/deepseek-harness/releases)。
 
-**gecko 变体**（内置 GeckoView，系统 WebView 太旧或不可用时用）最后一版是 `v0.4.2`：
-`dsh-android-0.4.2-gecko-arm64.apk`（`com.dsh.webview`），可与 system 版并存；`0.3.x` 起主发行线只出 system 包。
-
-| 包 | applicationId | 适用 |
-|---|---|---|
-| `DSH<版本>.apk` | `com.dsh.android` | 当前主发行线（`0.3.x` 起只出这个） |
-| `dsh-android-0.4.2-gecko-arm64.apk` | `com.dsh.android.webview` | 历史 gecko 变体（停于 `v0.4.2`） |
-
-gecko 变体的 `applicationId` 与 system 版不同，**两者可以同时安装**，数据目录互相独立。
+**gecko 变体**（内置 GeckoView）已停发：最后一版 `v0.4.2`（`dsh-android-0.4.2-gecko-arm64.apk`，
+applicationId `com.dsh.android.webview`，可与 system 版并存、数据目录独立）；`0.3.x` 起主发行线只出 system 包。
 
 > ⚠️ **仅支持 arm64-v8a**（`minSdk 26` / `targetSdk 35`）。
 > 历史上「包名 15 字符」「targetSdk ≤ 28」两条硬约束**均已解除**，见下方[已解除的历史约束](#已解除的历史约束)。
@@ -104,9 +96,6 @@ $env:JAVA_HOME = "<你的 JDK 17 路径>"   # 必须显式设置
 
 .\gradlew.bat :app:assembleSystemDebug --console=plain
 # → app\build\outputs\apk\system\debug\app-system-debug.apk
-
-.\gradlew.bat :app:assembleGeckoDebug --console=plain
-# → app\build\outputs\apk\gecko\debug\app-gecko-debug.apk
 ```
 
 **环境**：JDK 17 · AGP 8.8.2 · Kotlin 2.0.21 · Gradle 8.13 · compileSdk 35 · minSdk 26
@@ -182,7 +171,7 @@ app/src/system/ · app/src/gecko/       两个 Web 内核的 flavor 源集（gec
 mobile-ui-plugin/                      内置插件源码（TypeScript/JS）
 remote-plugin/                         配对服务端 + 端到端测试
 tools/                                 构建与校验脚本
-docs/agents/                           开发文档（60 篇，按需检索）
+docs/agents/                           开发文档（按需检索）
 ```
 
 ## 文档
@@ -198,6 +187,8 @@ docs/agents/                           开发文档（60 篇，按需检索）
 | 改任何 `.zip` / `.bin` 资产 | [asset-stamps.md](docs/agents/asset-stamps.md) |
 | 构建发行包 / 签名 / 发布 | [build-and-ship.md](docs/agents/build-and-ship.md) |
 | 插件改坏导致 App 打不开 | [rescue-mode.md](docs/agents/rescue-mode.md) |
+| 插件包不可用 / `.l2s` 断链 | [plugin-data-repair.md](docs/agents/plugin-data-repair.md) |
+| 升级引擎版本（含锚点/补丁 pins） | [engine-upgrade.md](docs/agents/engine-upgrade.md) |
 
 ## 已知边界
 
@@ -205,7 +196,7 @@ docs/agents/                           开发文档（60 篇，按需检索）
   文件写边界是完整的。
 - **仅 arm64-v8a** —— 没有 arm32 / x86 构建。
 - **只能侧载** —— 自签分发（targetSdk 35，与上架无关，当前不上架）。
-- **APK 较大** —— 约 195 MB（rootfs + 引擎 + node 随包分发）。
+- **APK 较大** —— 约 200 MB（rootfs + 引擎 + node 随包分发）。
 - **首次启动较慢** —— 要解包约 1.3 GB 的 rootfs，本机实测约 110 秒（之后冷启约 66 秒到 `engine.ready`）。
 
 完整清单见 [boundaries.md](docs/agents/boundaries.md)。
