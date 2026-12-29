@@ -2368,7 +2368,7 @@ class EngineManager private constructor(private val context: Context) {
      * 真密钥、两站路由、429 换号重试**全部由服务器负责**，客户端不需要知道
      * 底下有几个站点、几把钥匙。
      *
-     * ## ⚠️ 内置号是「不可删除、不可更改」的，所以每次启动都要修复
+     * ## ⚠️ 播种时机（vc225 起）：只在首次安装 / 清除数据并重新解包时写一次
      *
      * 与 [seedDefaultSettings] 那种「只播种一次、之后不碰」的策略**刻意不同**。
      * 内置号是 App 提供的免费号池，属于产品能力的一部分，不是用户数据：用户删掉它
@@ -2380,7 +2380,8 @@ class EngineManager private constructor(private val context: Context) {
      *    一律丢弃、用权威值重建 —— 绕过 UI 直接调 API 也改不动。
      * 2. **UI 只读**（插件 `lib/client.js`）：内置行没有地区切换、没有可编辑的
      *    输入框、没有「移除」按钮。
-     * 3. **每次启动修复**（本方法）：兜住「用户改了磁盘上的文件」这种情况。
+     * 3. **App 侧只首次播种**（本方法，由 [seedBuiltinKeyPoolOnce] 控制）：用户删除后
+     *    普通重启不再补回；只有清除应用数据并重新解包才会重新播种。
      *
      * ⚠️ 只**补回/纠正**内置条目，绝不触碰用户自己加的行，也不改它们的顺序 ——
      * 用户的号必须保持排在前面（优先级更高）。
@@ -2987,9 +2988,11 @@ class EngineManager private constructor(private val context: Context) {
      * `DUPLICATE_DIRECTORY`（`configurable provider "anthropic" is already declared`）
      * ⇒ 整个目录注册失败、模型列表空掉。详见 [KEY_POOL_NS]。
      *
-     * ⚠️ 与 [seedDefaultSettings] 的「只播种一次」**刻意不同**：内置号是产品能力
-     * 的一部分，用户删掉它就等于弄丢了号池，所以每次启动都要确保它在。但**只补缺**
-     * （见 [mergeKeyPoolProvider]），已有 `agnes:` 时一个字节都不动。
+     * ⚠️ 播种时机（vc225 起）：只在首次安装 / 清除应用数据并重新解包后执行一次，
+     * 由 [seedBuiltinKeyPoolOnce] 的 `$DSH_HOME/.keypool-seeded` 标记控制。
+     * 用户删除内置号后普通重启不再补回（删除是持久意图）；只有清除应用数据并重新解包
+     * 才会再次播种。合并本身仍**只补缺**（见 [mergeKeyPoolProvider]），已有 `agnes:`
+     * 时一个字节都不动。
      */
     /**
      * 删掉 `$DSH_HOME/.credentials.yaml` 里那条**老用户手填的**内置号池密钥。
@@ -3071,6 +3074,75 @@ class EngineManager private constructor(private val context: Context) {
         } catch (t: Throwable) {
             Log.w(TAG, "清理 .credentials.yaml 失败: ${t.message}")
         }
+    }
+
+    /**
+     * 一次性播种内置号池（Agnes provider + ag-multimodal 内置账号 + 默认模型）。
+     *
+     * ## 为什么改（vc225）
+     *
+     * 旧实现每次 `engine.start()` 都调 [ensureKeyPoolProvider] / [seedAgnesAccounts] /
+     * [ensureDefaultModel] 补缺 ⇒ 用户在设置页删掉内置 Agnes，下次重启又被写回来。
+     *
+     * 现在只在「首次安装」或「清除应用数据 + 重新解包」后的首次启动执行一次；
+     * 结果落在 `$DSH_HOME/.keypool-seeded` 标记。标记与 `$DSH_HOME` 同生共死：
+     * 清除应用数据会把 dshHome（含标记）一起抹掉，重新解包后的首次启动才会再播种。
+     *
+     * ## 老安装升级（标记不存在但已有用户配置）
+     *
+     * 不能重种：老版本用户可能早已在设置页删掉 Agnes。这里只补写标记，让这次升级
+     * 不改变用户现状；之后同样不再自动补回。
+     */
+    private fun seedBuiltinKeyPoolOnce(webPatchHadUserConfig: Boolean) {
+        val marker = File(dshHome, KEY_POOL_SEED_MARKER)
+        if (marker.isFile) {
+            Log.i(TAG, "内置号池一次性播种已完成，跳过: ${marker.absolutePath}")
+            return
+        }
+        if (webPatchHadUserConfig) {
+            // 老安装：已有用户配置，不能把用户删掉的内置 Agnes 又塞回来。
+            if (writeKeyPoolSeedMarker(marker)) {
+                Log.i(TAG, "检测到既有用户配置：跳过内置号池播种，仅写入标记: ${marker.absolutePath}")
+            }
+            return
+        }
+        var ok = true
+        if (rescueAvailable) {
+            seedDefaultSettings(RESCUE_PROFILE_NAME)
+            if (!ensureKeyPoolProvider(RESCUE_PROFILE_NAME)) ok = false
+            ensureDefaultModel(RESCUE_PROFILE_NAME)
+        }
+        seedAgnesAccounts()
+        if (!ensureKeyPoolProvider()) ok = false
+        ensureDefaultModel()
+        if (!ok) {
+            Log.w(TAG, "内置号池播种未完成（下次启动重试）")
+            return
+        }
+        if (writeKeyPoolSeedMarker(marker)) {
+            Log.i(TAG, "内置号池首次播种完成，已写标记: ${marker.absolutePath}")
+        }
+    }
+
+    private fun writeKeyPoolSeedMarker(marker: File): Boolean = try {
+        marker.parentFile?.mkdirs()
+        marker.writeText("seeded\n")
+        true
+    } catch (t: Throwable) {
+        Log.w(TAG, "写入内置号池播种标记失败: ${t.message}")
+        false
+    }
+
+    /**
+     * profile patch 是否仍是「没被用户动过」的出厂内容：空模板 `[]` 或本客户端的
+     * [DEFAULT_SETTINGS_PATCH] 原文。用于 [seedBuiltinKeyPoolOnce] 区分首次安装
+     * （要播种）与老安装升级（不能重种）。
+     */
+    private fun isPristineDefaultPatch(patch: File): Boolean = try {
+        val body = patch.readText().trim()
+        isEmptyProfilePatch(patch) || body == DEFAULT_SETTINGS_PATCH.trim()
+    } catch (t: Throwable) {
+        false
     }
 
     private fun ensureKeyPoolProvider(profile: String = PROFILE_NAME): Boolean {
@@ -3407,7 +3479,7 @@ class EngineManager private constructor(private val context: Context) {
     }
 
     /**
-     * 确保 profile 的用户配置层里写着「默认模型 = 内置 Agnes」（老安装补缺用）。
+     * 确保 profile 的用户配置层里写着「默认模型 = 内置 Agnes」（随内置号池首次播种一次）。
      *
      * [DEFAULT_SETTINGS_PATCH] 里虽然已经带了这一项，但那份只在「用户从未动过设置」
      * 时播种一次 —— 而 [ensureKeyPoolProvider] 会往同一个文件里补内置号池，于是
@@ -6727,11 +6799,6 @@ class EngineManager private constructor(private val context: Context) {
             Log.i(TAG, "启动前体检结论：${pre.label}")
             EventLog.record("preflight.result", mapOf("result" to pre.label))
             if (!currentStart(generation)) return
-            if (rescueProfileDir != null) {
-                seedDefaultSettings(RESCUE_PROFILE_NAME)
-                ensureKeyPoolProvider(RESCUE_PROFILE_NAME)
-                ensureDefaultModel(RESCUE_PROFILE_NAME)
-            }
         } catch (c: CancellationException) {
             throw c
         } catch (t: Throwable) {
@@ -6761,13 +6828,13 @@ class EngineManager private constructor(private val context: Context) {
         runCatching { ensureBrowserPane() }
         // P1-b：**不做自动检查/自动下载** —— 「检查更新」只由用户在「关于」页点击触发
         //（曾因启动自动拉包把缺 lib/index.js 的坏包装上，界面直接退回桌面布局）。
+        val webPatch = File(dshHome, "profiles/$PROFILE_NAME/$PROFILE_PATCH_FILENAME")
+        val webPatchHadUserConfig = webPatch.isFile && !isPristineDefaultPatch(webPatch)
         runCatching { seedDefaultSettings() }
-        runCatching { seedAgnesAccounts() }
+        runCatching { seedBuiltinKeyPoolOnce(webPatchHadUserConfig) }
         runCatching { ensurePresetRazor() }
         runCatching { ensurePresetSkills() }
         runCatching { ensureCoreMemory() }
-        runCatching { ensureKeyPoolProvider() }
-        runCatching { ensureDefaultModel() }
         runCatching { ensureBubbleTool() }
         runCatching { ensureStatusBarTool() }
         runCatching { ensureUiTool() }
@@ -7962,6 +8029,14 @@ class EngineManager private constructor(private val context: Context) {
          * command-line overlay`。老安装里残留的这份必须删掉，否则它仍会生效。
          */
         private const val KEYINJECT_PATCH = "keyinject.patch.yml"
+        /**
+         * 内置号池一次性播种标记（vc225）。
+         *
+         * 落在 `$DSH_HOME` 下 ⇒ 清除应用数据会连同 `$DSH_HOME` 一起抹掉，
+         * 下次清除数据后重新解包才会再次播种；普通重启看到标记就跳过，
+         * 用户在设置页删除内置 Agnes 后不会被自动补回。
+         */
+        private const val KEY_POOL_SEED_MARKER = ".keypool-seeded"
 
         /**
          * 内置号池落在哪一行：**必须复用引擎自己的 `llm-pi-ai` entry**，
