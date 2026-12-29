@@ -3158,6 +3158,8 @@ class MainActivity : AppCompatActivity() {
             lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS.inv()
         }
         window.attributes = lp
+        // vc224：退出全屏时旧 insets（可能已被 NO_LIMITS 清零）还留着，主动要一轮新的
+        binding.root.requestApplyInsets()
         // 页面要让位才知道该留多少 —— 两个方向都推一次（关掉时推 0，页面恢复原样）。
         pushSystemBarInset(config.fullscreen)
         // 容器让位与页面变量必须同步改：只改一边会得到「双份留白」或「压住内容」。
@@ -3302,6 +3304,9 @@ class MainActivity : AppCompatActivity() {
     //   （把物理像素当 CSS 像素推给页面，36 变成 108）。
     private var insetTopPx = 0
     private var insetBottomPx = 0
+    // vc224：横幅左右挖孔安全区（与 top/bottom 同一来源；全屏清零时另有 cutout 兜底）
+    private var insetLeftPx = 0
+    private var insetRightPx = 0
 
     /** 上一次的 IME 高度（只在变化时打日志，避免刷新刷屏）。 */
     private var lastImeBottom = 0
@@ -3323,6 +3328,8 @@ class MainActivity : AppCompatActivity() {
             // 键盘是 ime inset，不再靠 adjustResize（edge-to-edge 下它不生效）
             insetTopPx = bars.top
             insetBottomPx = maxOf(bars.bottom, ime.bottom)
+            insetLeftPx = bars.left
+            insetRightPx = bars.right
             if (ime.bottom != lastImeBottom) {
                 lastImeBottom = ime.bottom
                 Log.i(
@@ -3352,6 +3359,59 @@ class MainActivity : AppCompatActivity() {
             v.setPadding(v.paddingLeft, top, v.paddingRight, bottom)
             Log.i(DshApplication.TAG, "内容让位：top=$top bottom=$bottom（fullscreen=$fullscreenApplied）")
         }
+        // ⚠️ 必须在 if 之外：webContainer 已等值时这块仍要跑（vc224 坑 2）
+        applyRescueBannerInset()
+    }
+
+    /** 资源值兜底（不含挖孔）。 */
+    private fun statusBarResourceHeightPx(): Int {
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        val fromRes = if (id > 0) resources.getDimensionPixelSize(id) else 0
+        if (fromRes > 0) return fromRes
+        return (24 * resources.displayMetrics.density).toInt()
+    }
+
+    /**
+     * 救援横幅顶边让位（物理 px）。
+     *
+     * ⚠️ 三条路都不能少：
+     *   ① 正常态 insets 是权威值（mask 里已含 displayCutout）；
+     *   ② 首次 insets 未派发 / 全屏 FLAG_LAYOUT_NO_LIMITS 清零 ⇒ 回退资源值；
+     *   ③ 全屏清零时 insets 可能只剩 cutout 值 >0 —— 所以**不能复用
+     *      statusBarHeightPx()**（它见 >0 就早退，会把 cutout 当状态栏），
+     *      这里改成「insets>0 ? insets : 资源值」再与 cutout.safeInsetTop 取 max。
+     */
+    private fun rescueBannerTopPx(): Int {
+        var v = if (insetTopPx > 0) insetTopPx else statusBarResourceHeightPx()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            v = maxOf(v, window.decorView.display?.cutout?.safeInsetTop ?: 0)
+        }
+        return v
+    }
+
+    /** 横屏挖孔的左右安全区：全屏下 insets 会清零，需用 DisplayCutout 兜底。 */
+    private fun rescueBannerSidePx(): Pair<Int, Int> {
+        var l = insetLeftPx
+        var r = insetRightPx
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val cut = window.decorView.display?.cutout
+            l = maxOf(l, cut?.safeInsetLeft ?: 0)
+            r = maxOf(r, cut?.safeInsetRight ?: 0)
+        }
+        return l to r
+    }
+
+    /** 幂等：值不变不写回（避免每次刷新横幅都 requestLayout）。 */
+    private fun applyRescueBannerInset() {
+        val banner = binding.rescueBanner
+        val lp = banner.layoutParams as? android.widget.FrameLayout.LayoutParams ?: return
+        val top = rescueBannerTopPx()
+        val (left, right) = rescueBannerSidePx()
+        var changed = false
+        if (lp.topMargin != top) { lp.topMargin = top; changed = true }
+        if (lp.marginStart != left) { lp.marginStart = left; changed = true }
+        if (lp.marginEnd != right) { lp.marginEnd = right; changed = true }
+        if (changed) banner.layoutParams = lp
     }
 
     /** 最近一次已应用到窗口的全面屏状态（见 [applyFullscreen] 的状态门）。 */
@@ -4301,6 +4361,8 @@ class MainActivity : AppCompatActivity() {
         }
         binding.rescueBannerText.text = text
         banner.visibility = View.VISIBLE
+        // vc224：bootEngine() 会在首次 insets 派发之前就调到这里 —— 立刻按当前判据摆正
+        applyRescueBannerInset()
     }
 
     /**
