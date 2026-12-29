@@ -99,7 +99,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          TITLE=$( [ "${{ inputs.prerelease }}" = "1" ] && echo "DSH Android 调试包（${{ inputs.tag }}）" || echo "DSH Android ${{ inputs.tag }}（PRoot 单运行时）" )
+          TITLE=$( [ "${{ inputs.prerelease }}" = "1" ] && echo "DSH Android 调试包（${{ inputs.tag }}）" || echo "DSH Android ${{ inputs.tag }}" )
           NOTE=$(printf 'engine @deepseek-ai/dsh@%s（PRoot 单运行时）\n\n- versionName **%s** / versionCode **%s**\n- sha256 见 SHA256SUMS.txt\n- 来源 run: %s\n' \
             "$E_VER" "$V_NAME" "$V_CODE" "${{ inputs.run_id }}")
           if gh release view "${{ inputs.tag }}" >/dev/null 2>&1; then
